@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "custom-splash-guard": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/scripts/custom-splash-mcp.js"]
+    }
+  }
+}

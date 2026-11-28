@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="52%" r="48%">
+      <stop offset="0%" stop-color="#4DE2FF" stop-opacity="0.45"/>
+      <stop offset="60%" stop-color="#1274FF" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#050811" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wing" x1="36" y1="64" x2="220" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9EF3FF"/>
+      <stop offset="50%" stop-color="#2FA6FF"/>
+      <stop offset="100%" stop-color="#0F5BFF"/>
+    </linearGradient>
+  </defs>
+  <rect x="20" y="20" width="216" height="216" rx="48" fill="#050811"/>
+  <rect x="21.5" y="21.5" width="213" height="213" rx="46.5" stroke="#42B8FF" stroke-opacity="0.24" stroke-width="3"/>
+  <circle cx="128" cy="132" r="96" fill="url(#glow)"/>
+  <path d="M128 118C104 86 68 72 48 84C38 90 42 118 68 134C88 146 112 142 128 132C144 142 168 146 188 134C214 118 218 90 208 84C188 72 152 86 128 118Z" stroke="url(#wing)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M128 132C110 144 82 162 66 184C58 195 72 204 88 192C106 178 120 156 128 144C136 156 150 178 168 192C184 204 198 195 190 184C174 162 146 144 128 132Z" stroke="#62C8FF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M128 74C135 95 135 128 128 186C121 128 121 95 128 74Z" fill="#E8FCFF"/>
+</svg>

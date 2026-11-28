@@ -1,0 +1,25 @@
+{
+  "custom-splash": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./scripts/custom-splash-hook.js",
+        "timeout": 10
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/custom-splash-hook.js",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/custom-splash-hook.js",
+        "timeout": 10
+      }
+    ]
+  }
+}

@@ -176,6 +176,7 @@ function run() {
   }
 
   const activeAssetsDir = core.resolveAssetsDir(path.join(installedPluginDir, "assets")) || assetsDir;
+  core.syncUserDataMirror(activeAssetsDir);
   const distInApp = path.join(info.appDir, "dist");
   // Case A: resources/app already unpacked and active (e.g. with Rudex or prior standalone install)
   if (!fs.existsSync(info.asarPath) && fs.existsSync(path.join(distInApp, "preload.js"))) {

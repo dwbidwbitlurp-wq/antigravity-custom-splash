@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Antigravity Intro</title>
+<title>Antigravity Winter Intro</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   html, body {
@@ -20,9 +20,9 @@
   #stage {
     position: fixed;
     inset: 0;
-    background: #000000;
+    background: #02040a;
     opacity: 1;
-    transition: opacity 460ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: opacity 480ms cubic-bezier(0.22, 1, 0.36, 1);
     cursor: pointer;
     -webkit-app-region: no-drag;
   }
@@ -94,7 +94,7 @@
       } else {
         document.title = '__SPLASH_DONE__';
       }
-    }, 460);
+    }, 480);
   }
 
   function maybeExit() {
@@ -126,17 +126,16 @@
   });
 
   // =========================================================================
-  // EXACT HIGH-DENSITY MICRO-ASCII + ELECTRIC-BLUE BLOOM RENDERER (160x160)
+  // WINTER FROST MICRO-ASCII + CHAMPAGNE STARLIGHT BLOOM RENDERER (160x160)
   // =========================================================================
 
   let gridW = 160;
   let gridH = 160;
   let frameCount = 0;
   let sourceFps = 25;
-  let framesBuf = null; // Flat Uint8Array(frameCount * gridW * gridH)
+  let framesBuf = null;
   let totalDuration = 8.7;
 
-  // Offscreen canvases: crisp tiny micro-ASCII layer + saturated electric-blue bloom tiers
   const asciiCanvas = document.createElement('canvas');
   const asciiCtx = asciiCanvas.getContext('2d', { alpha: true });
   const glowCanvas = document.createElement('canvas');
@@ -148,61 +147,75 @@
   const bloomC = document.createElement('canvas');
   const bloomCCtx = bloomC.getContext('2d', { alpha: true });
 
-  // Pre-rendered ultra-fast Micro-ASCII Glyph Sprite Atlas (24 brightness levels x 4 subtle glyph variants)
   const LEVELS = 24;
   const VARIANTS = 4;
   const atlasCanvas = document.createElement('canvas');
   const atlasCtx = atlasCanvas.getContext('2d', { alpha: true });
-  const ATLAS_TILE = 16; // rendered crisp at 16px, blitted down smoothly to 4.5-6px cells!
+  const ATLAS_TILE = 16;
 
-  // Fine-grained glyph progression matching the delicate code matrix from the original video!
+  // Crystalline micro-code glyphs (100% universal crisp monospace characters, zero emoji)
   const LEVEL_GLYPHS = [
     [' ', ' ', ' ', ' '],
-    ['.', '·', '.', '·'],
-    ['·', ':', '.', ':'],
-    [':', ';', '·', ':'],
-    [';', '-', ':', ';'],
-    ['-', '~', ';', '-'],
-    ['=', ':', '-', '='],
-    ['+', '/', '=', '\\'],
+    ['.', '·', '.', '°'],
+    ['·', ':', '°', '·'],
+    [':', '·', ';', '°'],
+    [';', '-', ':', '·'],
+    ['-', '~', ';', '+'],
+    ['=', ':', '-', '+'],
+    ['+', '/', '=', '*'],
     ['/', '<', '+', '>'],
-    ['*', '+', 'x', '/'],
-    ['x', '0', '*', '1'],
-    ['1', '{', 'x', '}'],
-    ['0', '1', '<', '>'],
-    ['{', '}', '0', '1'],
-    ['%', '#', '0', 'x'],
-    ['#', '%', '&', '1'],
-    ['&', '#', '%', '$'],
-    ['$', '%', '#', '@'],
-    ['@', '#', '&', '%'],
-    ['@', '%', '#', '@'],
-    ['@', '#', '@', '%'],
-    ['@', '@', '#', '@'],
-    ['@', '@', '@', '#'],
+    ['*', '+', '×', '*'],
+    ['×', '0', '*', '1'],
+    ['1', '{', '×', '+'],
+    ['0', '1', '<', '*'],
+    ['{', '}', '0', '*'],
+    ['%', '*', '0', '+'],
+    ['#', '%', '*', '×'],
+    ['&', '#', '*', '+'],
+    ['$', '%', '#', '*'],
+    ['@', '#', '&', '*'],
+    ['@', '%', '#', '+'],
+    ['@', '#', '@', '*'],
+    ['@', '@', '#', '*'],
+    ['@', '@', '@', '*'],
     ['@', '@', '@', '@'],
   ];
 
-  // Exact sapphire -> electric blue -> vivid azure -> ice cyan -> incandescent white palette
-  const ASCII_STOPS = [
-    [0.00,   6,  26, 125],
-    [0.16,  14,  80, 238],
-    [0.34,  28, 146, 255],
-    [0.54,  74, 210, 255],
-    [0.72, 162, 240, 255],
-    [0.86, 232, 252, 255],
-    [1.00, 255, 255, 252],
+  // Glacier sapphire -> frost cerulean -> pale ice cyan -> crystalline pearl white
+  const FROST_ASCII_STOPS = [
+    [0.00,  14,  44, 118],
+    [0.18,  34, 116, 224],
+    [0.38,  86, 184, 250],
+    [0.58, 152, 224, 255],
+    [0.76, 214, 244, 255],
+    [0.90, 244, 252, 255],
+    [1.00, 255, 253, 246],
   ];
+
+  // Warm champagne-gold starlight accent for vr===3 glints at mid-high luminance
+  const CHAMPAGNE_STOPS = [
+    [0.00, 140, 112,  76],
+    [0.35, 232, 190, 122],
+    [0.65, 255, 224, 162],
+    [0.86, 255, 243, 208],
+    [1.00, 255, 252, 240],
+  ];
+
+  // Cool arctic glacier bloom with pearlescent core
   const GLOW_STOPS = [
-    [0.00,   4,  30, 155],
-    [0.26,  12,  94, 255],
-    [0.56,  26, 168, 255],
-    [0.82,  82, 224, 255],
-    [1.00, 195, 246, 255],
+    [0.00,  10,  42, 128],
+    [0.28,  32, 130, 235],
+    [0.58,  98, 200, 255],
+    [0.84, 188, 238, 255],
+    [1.00, 255, 248, 230],
   ];
 
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
   function lerp(a, b, t) { return a + (b - a) * t; }
+  function hash1(n) {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+    return x - Math.floor(x);
+  }
   function sampleColor(stops, u) {
     let s0 = stops[0], s1 = stops[stops.length - 1];
     for (let i = 0; i < stops.length - 1; i++) {
@@ -221,7 +234,7 @@
     for (let i = 0; i < 256; i++) {
       const u = i / 255;
       const [r, g, b] = sampleColor(GLOW_STOPS, u);
-      const a = i < 6 ? 0 : Math.min(255, Math.round(Math.pow(u, 0.85) * 245));
+      const a = i < 6 ? 0 : Math.min(255, Math.round(Math.pow(u, 0.86) * 238));
       GLOW_RGB[i * 4] = r;
       GLOW_RGB[i * 4 + 1] = g;
       GLOW_RGB[i * 4 + 2] = b;
@@ -239,17 +252,21 @@
 
     for (let lv = 1; lv < LEVELS; lv++) {
       const u = lv / (LEVELS - 1);
-      const [r, g, b] = sampleColor(ASCII_STOPS, u);
-      const alpha = clamp(Math.pow(u, 0.72) * 1.18, 0.16, 1);
+      const [fr, fg, fb] = sampleColor(FROST_ASCII_STOPS, u);
+      const [cr, cg, cb] = sampleColor(CHAMPAGNE_STOPS, u);
+      const alpha = clamp(Math.pow(u, 0.72) * 1.16, 0.16, 1);
 
       for (let vr = 0; vr < VARIANTS; vr++) {
         const tx = lv * ATLAS_TILE;
         const ty = vr * ATLAS_TILE;
+        const useGold = vr === 3 && lv >= 11;
+        const r = useGold ? cr : fr;
+        const g = useGold ? cg : fg;
+        const b = useGold ? cb : fb;
 
-        // Only at blinding white-hot overexposure (top 18% brightness) add soft bright white core fill behind glyph
         if (u > 0.80) {
-          const coreA = clamp((u - 0.78) * 3.8, 0, 0.92);
-          const pad = ATLAS_TILE * (1 - clamp((u - 0.76) * 2.2, 0.25, 0.90)) * 0.5;
+          const coreA = clamp((u - 0.78) * 3.6, 0, 0.88);
+          const pad = ATLAS_TILE * (1 - clamp((u - 0.76) * 2.2, 0.25, 0.88)) * 0.5;
           atlasCtx.fillStyle = `rgba(${r},${g},${b},${coreA.toFixed(3)})`;
           atlasCtx.fillRect(tx + pad, ty + pad, ATLAS_TILE - pad * 2, ATLAS_TILE - pad * 2);
         }
@@ -261,11 +278,214 @@
   }
   buildGlyphAtlas();
 
-  // Deterministic per-cell hash for subtle living code shimmer
-  const CELL_HASH = new Uint8Array(160 * 160);
-  for (let i = 0; i < CELL_HASH.length; i++) {
-    const h = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
-    CELL_HASH[i] = Math.floor((h - Math.floor(h)) * 256);
+  // --- Pre-baked Winter Crystal & Bokeh Sprite Atlas (4 shapes x 2 tints: Frost & Champagne) ---
+  const SNOW_TILE = 36;
+  const snowAtlas = document.createElement('canvas');
+  const snowAtlasCtx = snowAtlas.getContext('2d', { alpha: true });
+
+  function drawCrystalArm(c, len, branchAt, branchLen) {
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(0, -len);
+    if (branchLen > 0) {
+      c.moveTo(0, -branchAt);
+      c.lineTo(-branchLen * 0.78, -branchAt - branchLen * 0.62);
+      c.moveTo(0, -branchAt);
+      c.lineTo(branchLen * 0.78, -branchAt - branchLen * 0.62);
+    }
+    c.stroke();
+  }
+
+  function buildSnowAtlas() {
+    snowAtlas.width = 4 * SNOW_TILE;
+    snowAtlas.height = 2 * SNOW_TILE;
+    const c = snowAtlasCtx;
+    c.clearRect(0, 0, snowAtlas.width, snowAtlas.height);
+
+    const tints = [
+      { core: '238, 249, 255', edge: '132, 208, 255' }, // Frost ice white
+      { core: '255, 245, 218', edge: '255, 204, 122' }, // Warm champagne starlight
+    ];
+
+    for (let row = 0; row < 2; row++) {
+      const tint = tints[row];
+      const cy = row * SNOW_TILE + SNOW_TILE * 0.5;
+
+      // Col 0: Soft bokeh snow orb
+      {
+        const cx = 0 * SNOW_TILE + SNOW_TILE * 0.5;
+        const g = c.createRadialGradient(cx, cy, 0, cx, cy, SNOW_TILE * 0.44);
+        g.addColorStop(0, `rgba(${tint.core}, 0.95)`);
+        g.addColorStop(0.35, `rgba(${tint.edge}, 0.45)`);
+        g.addColorStop(1, `rgba(${tint.edge}, 0)`);
+        c.fillStyle = g;
+        c.beginPath();
+        c.arc(cx, cy, SNOW_TILE * 0.44, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      // Col 1: Crisp 6-pointed geometric frost star
+      {
+        const cx = 1 * SNOW_TILE + SNOW_TILE * 0.5;
+        c.save();
+        c.translate(cx, cy);
+        c.strokeStyle = `rgba(${tint.core}, 0.95)`;
+        c.lineWidth = 1.65;
+        c.lineCap = 'round';
+        for (let k = 0; k < 6; k++) {
+          drawCrystalArm(c, SNOW_TILE * 0.36, 0, 0);
+          c.rotate(Math.PI / 3);
+        }
+        c.fillStyle = `rgba(${tint.core}, 1)`;
+        c.beginPath();
+        c.arc(0, 0, 2.2, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      }
+
+      // Col 2: Nordic dendritic 6-pointed crystal with tiny chevron branches
+      {
+        const cx = 2 * SNOW_TILE + SNOW_TILE * 0.5;
+        c.save();
+        c.translate(cx, cy);
+        c.strokeStyle = `rgba(${tint.core}, 0.92)`;
+        c.lineWidth = 1.45;
+        c.lineCap = 'round';
+        for (let k = 0; k < 6; k++) {
+          drawCrystalArm(c, SNOW_TILE * 0.39, SNOW_TILE * 0.21, SNOW_TILE * 0.14);
+          c.rotate(Math.PI / 3);
+        }
+        c.fillStyle = `rgba(${tint.core}, 0.95)`;
+        c.beginPath();
+        c.arc(0, 0, 2.0, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      }
+
+      // Col 3: 4-pointed diamond starlight glint
+      {
+        const cx = 3 * SNOW_TILE + SNOW_TILE * 0.5;
+        c.save();
+        c.translate(cx, cy);
+        const g = c.createRadialGradient(0, 0, 0, 0, 0, SNOW_TILE * 0.42);
+        g.addColorStop(0, `rgba(${tint.core}, 0.95)`);
+        g.addColorStop(0.28, `rgba(${tint.edge}, 0.38)`);
+        g.addColorStop(1, `rgba(${tint.edge}, 0)`);
+        c.fillStyle = g;
+        c.beginPath();
+        c.arc(0, 0, SNOW_TILE * 0.42, 0, Math.PI * 2);
+        c.fill();
+
+        const rOuter = SNOW_TILE * 0.38;
+        const rInner = SNOW_TILE * 0.065;
+        c.fillStyle = `rgba(${tint.core}, 0.98)`;
+        c.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const rad = k % 2 === 0 ? rOuter : rInner;
+          const a = (k * Math.PI) / 4;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (k === 0) c.moveTo(px, py);
+          else c.lineTo(px, py);
+        }
+        c.closePath();
+        c.fill();
+        c.restore();
+      }
+    }
+  }
+  buildSnowAtlas();
+
+  // Deterministic per-cell hash for living shimmer + champagne sparkle + silky organic edge feathering
+  const BLOOM_PAD = 44; // Generous transparent padding around 160x160 so blur(28px) NEVER clips into a square box!
+  let cellHash = new Uint8Array(160 * 160);
+  let goldCell = new Uint8Array(160 * 160);
+  let edgeMask = new Float32Array(160 * 160);
+
+  function smoothstep(e0, e1, x) {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  function rebuildGridMasks(w, h) {
+    const n = w * h;
+    cellHash = new Uint8Array(n);
+    goldCell = new Uint8Array(n);
+    edgeMask = new Float32Array(n);
+
+    const cx = (w - 1) * 0.5;
+    const cy = (h - 1) * 0.44; // Visual center of butterfly artwork (leaves small bottom margin)
+    const rx = w * 0.485;
+    const ry = h * 0.485;
+
+    for (let gy = 0; gy < h; gy++) {
+      const row = gy * w;
+      for (let gx = 0; gx < w; gx++) {
+        const idx = row + gx;
+        cellHash[idx] = Math.floor(hash1(idx * 1.13 + 7) * 256);
+        goldCell[idx] = hash1(idx * 3.71 + 29) < 0.17 ? 1 : 0;
+
+        // Smooth organic angular modulation so the outer fade dissolves into stardust (never a straight cut OR rigid oval!)
+        const dx = (gx - cx) / rx;
+        const dy = (gy - cy) / ry;
+        const ang = Math.atan2(dy, dx);
+        const wobble = 0.045 * Math.sin(ang * 3 + 0.7) + 0.03 * Math.cos(ang * 5 - 1.2);
+
+        // 1) Soft border taper so any pixel touching the 160x160 crop boundary fades completely to 0 well before the edge
+        const padX = Math.max(18, w * (0.175 + wobble * 0.5));
+        const padY = Math.max(14, h * (0.135 + wobble * 0.4));
+        const mL = smoothstep(1.5, padX, gx);
+        const mR = smoothstep(1.5, padX, (w - 1) - gx);
+        const mT = smoothstep(1.5, padY, gy);
+        const mB = smoothstep(1.5, padY, (h - 1) - gy);
+
+        // 2) Gentle elliptical corner feather so corners dissolve gracefully
+        const rad = Math.hypot(dx, dy) + wobble;
+        const mRad = 1 - smoothstep(0.76, 1.03, rad);
+
+        edgeMask[idx] = mL * mR * mT * mB * mRad;
+      }
+    }
+  }
+  rebuildGridMasks(gridW, gridH);
+
+  // Deterministic parallax winter snowflakes (far + near) for time-pure rendering & snapshots
+  const SPLASH_FLAKES = [];
+  for (let i = 0; i < 148; i++) {
+    const isNear = i >= 86;
+    const isGold = hash1(i * 9.3 + 41) < 0.22;
+    const shape = isGold
+      ? (hash1(i * 5.1 + 13) < 0.72 ? 3 : 0)
+      : (isNear ? (hash1(i * 4.7 + 19) < 0.52 ? 2 : 1) : (hash1(i * 6.3 + 3) < 0.68 ? 0 : 1));
+    SPLASH_FLAKES.push({
+      u0: hash1(i * 2.17 + 1),
+      v0: hash1(i * 3.41 + 17),
+      speedY: isNear ? (0.048 + hash1(i * 5.9 + 2) * 0.055) : (0.018 + hash1(i * 7.1 + 4) * 0.028),
+      driftX: (hash1(i * 8.3 + 6) - 0.35) * 0.022,
+      swayAmp: 0.008 + hash1(i * 11.7 + 9) * 0.018,
+      swayFreq: 0.45 + hash1(i * 13.1 + 3) * 0.75,
+      phase: hash1(i * 17.9 + 5) * Math.PI * 2,
+      rotSpeed: (hash1(i * 19.3 + 8) - 0.5) * 0.8,
+      size: isNear ? (7.2 + hash1(i * 23.1 + 12) * 7.5) : (3.4 + hash1(i * 21.7 + 15) * 4.8),
+      alpha: isNear ? (0.46 + hash1(i * 29.3 + 21) * 0.44) : (0.22 + hash1(i * 31.1 + 11) * 0.28),
+      shape,
+      tintRow: isGold ? 1 : 0,
+      isNear,
+    });
+  }
+
+  // Subtle blurred bokeh fairy lights near the top edge (bridges smoothly to workspace garland)
+  const TOP_BOKEH = [];
+  for (let i = 0; i < 13; i++) {
+    const u = (i + 0.5) / 13;
+    const warm = i % 3 !== 1;
+    TOP_BOKEH.push({
+      u,
+      yOff: 7 + Math.sin(u * Math.PI * 3) * 5 + hash1(i * 7.7) * 5,
+      r: 14 + hash1(i * 11.3) * 14,
+      phase: hash1(i * 15.1) * Math.PI * 2,
+      warm,
+    });
   }
 
   let viewW = 1280;
@@ -275,6 +495,7 @@
   let stageX = 280;
   let stageY = 40;
   let cellPx = 4.5;
+  let bloomPadPx = 120;
   let glowImgData = null;
 
   function resize() {
@@ -286,27 +507,30 @@
     canvas.height = Math.round(viewH * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Crisp square stage occupying ~90% of the smaller screen edge -> tiny ~4.5-6px jewel-like symbols!
-    stageSize = Math.round(Math.min(viewW * 0.90, viewH * 0.90));
+    // Generous breathing margin around the butterfly so full padded optical bloom never touches viewport edges
+    stageSize = Math.round(Math.min(viewW * 0.82, viewH * 0.82));
     stageX = Math.round((viewW - stageSize) * 0.5);
-    // Source 160x160 frames leave unused margin near the bottom, so shift stageY down ~8.5% to center the visual artwork.
-    stageY = Math.round((viewH - stageSize) * 0.5 + stageSize * 0.085);
+    stageY = Math.round((viewH - stageSize) * 0.5 + stageSize * 0.08);
     cellPx = stageSize / gridW;
+    bloomPadPx = BLOOM_PAD * cellPx;
 
     asciiCanvas.width = Math.round(stageSize * dpr);
     asciiCanvas.height = Math.round(stageSize * dpr);
     asciiCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     asciiCtx.imageSmoothingEnabled = true;
 
-    glowCanvas.width = gridW;
-    glowCanvas.height = gridH;
-    glowImgData = glowCtx.createImageData(gridW, gridH);
+    const paddedW = gridW + BLOOM_PAD * 2;
+    const paddedH = gridH + BLOOM_PAD * 2;
+    glowCanvas.width = paddedW;
+    glowCanvas.height = paddedH;
+    glowImgData = glowCtx.createImageData(paddedW, paddedH);
 
-    bloomA.width = Math.max(160, Math.round(stageSize * 0.45));
+    const paddedStage = stageSize + bloomPadPx * 2;
+    bloomA.width = Math.max(200, Math.round(paddedStage * 0.44));
     bloomA.height = bloomA.width;
-    bloomB.width = Math.max(96, Math.round(stageSize * 0.22));
+    bloomB.width = Math.max(120, Math.round(paddedStage * 0.22));
     bloomB.height = bloomB.width;
-    bloomC.width = Math.max(56, Math.round(stageSize * 0.11));
+    bloomC.width = Math.max(68, Math.round(paddedStage * 0.11));
     bloomC.height = bloomC.width;
   }
 
@@ -344,20 +568,136 @@
       }
     }
     framesBuf = flat;
+    rebuildGridMasks(gridW, gridH);
     resize();
     return true;
+  }
+
+  function drawArcticBackdrop(t) {
+    // Deep Nordic midnight gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, viewH);
+    sky.addColorStop(0, '#060c19');
+    sky.addColorStop(0.45, '#03060f');
+    sky.addColorStop(1, '#010206');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // Subtle breathing aurora veil across upper atmosphere
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    const ax1 = viewW * (0.34 + 0.08 * Math.sin(t * 0.35));
+    const ay1 = viewH * 0.12;
+    const g1 = ctx.createRadialGradient(ax1, ay1, 0, ax1, ay1, Math.max(viewW, viewH) * 0.48);
+    g1.addColorStop(0, 'rgba(54, 198, 224, 0.105)');
+    g1.addColorStop(0.5, 'rgba(32, 114, 212, 0.045)');
+    g1.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g1;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    const ax2 = viewW * (0.68 + 0.07 * Math.cos(t * 0.28 + 1.2));
+    const ay2 = viewH * 0.16;
+    const g2 = ctx.createRadialGradient(ax2, ay2, 0, ax2, ay2, Math.max(viewW, viewH) * 0.42);
+    g2.addColorStop(0, 'rgba(138, 178, 255, 0.075)');
+    g2.addColorStop(0.45, 'rgba(255, 214, 152, 0.032)');
+    g2.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // Whisper-soft top bokeh fairy light preview
+    for (let i = 0; i < TOP_BOKEH.length; i++) {
+      const b = TOP_BOKEH[i];
+      const bx = b.u * viewW;
+      const by = b.yOff;
+      const pulse = 0.55 + 0.45 * Math.sin(t * 1.4 + b.phase);
+      const rad = b.r * (0.92 + 0.12 * pulse);
+      const bg = ctx.createRadialGradient(bx, by, 0, bx, by, rad);
+      if (b.warm) {
+        bg.addColorStop(0, `rgba(255, 232, 182, ${(0.22 * pulse).toFixed(3)})`);
+        bg.addColorStop(0.45, `rgba(255, 192, 108, ${(0.08 * pulse).toFixed(3)})`);
+        bg.addColorStop(1, 'rgba(255, 192, 108, 0)');
+      } else {
+        bg.addColorStop(0, `rgba(218, 244, 255, ${(0.20 * pulse).toFixed(3)})`);
+        bg.addColorStop(0.45, `rgba(118, 206, 255, ${(0.07 * pulse).toFixed(3)})`);
+        bg.addColorStop(1, 'rgba(118, 206, 255, 0)');
+      }
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(bx, by, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawSnowPlane(t, nearLayer, centerEnergy) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const cx = viewW * 0.5;
+    const cy = viewH * 0.5;
+    const boostR = stageSize * 0.46;
+
+    for (let i = 0; i < SPLASH_FLAKES.length; i++) {
+      const f = SPLASH_FLAKES[i];
+      if (f.isNear !== nearLayer) continue;
+
+      const u = ((f.u0 + f.driftX * t + Math.sin(t * f.swayFreq + f.phase) * f.swayAmp) % 1 + 1) % 1;
+      const v = ((f.v0 + f.speedY * t) % 1 + 1) % 1;
+      const x = u * viewW;
+      const y = v * viewH;
+
+      const twinkle = 0.68 + 0.32 * Math.sin(t * 2.1 + f.phase * 1.7);
+      let alpha = f.alpha * twinkle;
+
+      // Subtle luminescence catch when drifting near the blooming crystal center
+      const dx = x - cx;
+      const dy = y - cy;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < boostR && centerEnergy > 0.05) {
+        const proximity = 1 - d / boostR;
+        alpha = Math.min(0.95, alpha + proximity * proximity * centerEnergy * (nearLayer ? 0.36 : 0.18));
+      }
+
+      const edgeFade = Math.min(1, Math.min(y / 38, (viewH - y) / 38));
+      alpha *= edgeFade;
+      if (alpha < 0.02) continue;
+
+      ctx.globalAlpha = alpha;
+      const sz = f.size;
+      if (f.shape === 1 || f.shape === 2) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(f.phase + t * f.rotSpeed);
+        ctx.drawImage(
+          snowAtlas,
+          f.shape * SNOW_TILE, f.tintRow * SNOW_TILE, SNOW_TILE, SNOW_TILE,
+          -sz * 0.5, -sz * 0.5, sz, sz
+        );
+        ctx.restore();
+      } else {
+        ctx.drawImage(
+          snowAtlas,
+          f.shape * SNOW_TILE, f.tintRow * SNOW_TILE, SNOW_TILE, SNOW_TILE,
+          x - sz * 0.5, y - sz * 0.5, sz, sz
+        );
+      }
+    }
+    ctx.restore();
   }
 
   function renderAtTime(t) {
     ctx.globalCompositeOperation = 'source-over';
     ctx.filter = 'none';
     ctx.globalAlpha = 1;
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, viewW, viewH);
 
-    if (!framesBuf || frameCount < 2) return;
+    drawArcticBackdrop(t);
 
-    // Smooth sub-frame 60fps temporal interpolation between 25fps extracted frames!
+    if (!framesBuf || frameCount < 2) {
+      drawSnowPlane(t, false, 0.2);
+      drawSnowPlane(t, true, 0.2);
+      return;
+    }
+
     const exactFrame = clamp(t * sourceFps, 0, frameCount - 1.001);
     const f0 = Math.floor(exactFrame);
     const f1 = Math.min(frameCount - 1, f0 + 1);
@@ -369,34 +709,42 @@
 
     asciiCtx.clearRect(0, 0, stageSize, stageSize);
     const gData = glowImgData.data;
-    const shimmerTick = Math.floor(t * 14);
+    const paddedW = gridW + BLOOM_PAD * 2;
+    const shimmerTick = Math.floor(t * 12);
+    let activeEnergySum = 0;
 
     for (let gy = 0; gy < gridH; gy++) {
       const py = gy * cellPx;
       const row = gy * gridW;
+      const gRow = (gy + BLOOM_PAD) * paddedW + BLOOM_PAD;
       for (let gx = 0; gx < gridW; gx++) {
         const idx = row + gx;
         const v0 = framesBuf[off0 + idx];
         const v1 = framesBuf[off1 + idx];
-        const v = v0 === v1 ? v0 : (v0 + (v1 - v0) * frac);
+        const vRaw = v0 === v1 ? v0 : (v0 + (v1 - v0) * frac);
+        const v = vRaw * edgeMask[idx];
 
-        const o = idx * 4;
+        const o = (gRow + gx) * 4;
         if (v < 7) {
           gData[o] = 0; gData[o + 1] = 0; gData[o + 2] = 0; gData[o + 3] = 0;
           continue;
         }
 
         const vi = v > 255 ? 255 : (v | 0);
-        // Write crisp electric-blue glow pixel into 160x160 bloom source
+        activeEnergySum += vi;
         const gi = vi * 4;
         gData[o] = GLOW_RGB[gi];
         gData[o + 1] = GLOW_RGB[gi + 1];
         gData[o + 2] = GLOW_RGB[gi + 2];
         gData[o + 3] = GLOW_RGB[gi + 3];
 
-        // Choose tiny micro-ASCII level & subtly shimmering glyph variant
         const lv = Math.min(LEVELS - 1, Math.max(1, Math.floor((vi / 255) * (LEVELS - 1))));
-        const vr = (CELL_HASH[idx] + ((vi > 45 && vi < 215) ? shimmerTick : 0)) & 3;
+        let vr;
+        if (goldCell[idx] && lv >= 11 && ((cellHash[idx] + shimmerTick) & 3) === 0) {
+          vr = 3; // Delicate champagne-gold starlight sparkle
+        } else {
+          vr = (cellHash[idx] + ((vi > 45 && vi < 215) ? shimmerTick : 0)) % 3;
+        }
         asciiCtx.drawImage(
           atlasCanvas,
           lv * ATLAS_TILE, vr * ATLAS_TILE, ATLAS_TILE, ATLAS_TILE,
@@ -405,9 +753,13 @@
       }
     }
 
+    const centerEnergy = clamp(activeEnergySum / (frameSize * 38), 0, 1);
+
+    // Far snow plane sits behind the crystalline butterfly
+    drawSnowPlane(t, false, centerEnergy);
+
     glowCtx.putImageData(glowImgData, 0, 0);
 
-    // Downscale into 3 fast optical bloom tiers
     bloomACtx.clearRect(0, 0, bloomA.width, bloomA.height);
     bloomACtx.drawImage(glowCanvas, 0, 0, bloomA.width, bloomA.height);
     bloomBCtx.clearRect(0, 0, bloomB.width, bloomB.height);
@@ -415,31 +767,61 @@
     bloomCCtx.clearRect(0, 0, bloomC.width, bloomC.height);
     bloomCCtx.drawImage(bloomB, 0, 0, bloomC.width, bloomC.height);
 
-    // 1) Crisp tiny micro-ASCII layer
+    // Subtle warm champagne halo behind the peak crystalline bloom
+    if (centerEnergy > 0.12) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const rHalo = stageSize * 0.50;
+      const hg = ctx.createRadialGradient(viewW * 0.5, viewH * 0.5, 0, viewW * 0.5, viewH * 0.5, rHalo);
+      hg.addColorStop(0, `rgba(255, 228, 174, ${(0.075 * centerEnergy).toFixed(3)})`);
+      hg.addColorStop(0.5, `rgba(110, 198, 255, ${(0.065 * centerEnergy).toFixed(3)})`);
+      hg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = hg;
+      ctx.fillRect(0, 0, viewW, viewH);
+      ctx.restore();
+    }
+
+    // 1) Crisp frosty micro-ASCII layer
     ctx.drawImage(asciiCanvas, stageX, stageY, stageSize, stageSize);
 
-    // 2) Additive multi-pass saturated electric-blue / cyan optical bloom
+    // 2) Additive multi-pass glacial ice bloom drawn into PADDED bounds (zero square cutoff!)
+    const bx = stageX - bloomPadPx;
+    const by = stageY - bloomPadPx;
+    const bs = stageSize + bloomPadPx * 2;
     ctx.globalCompositeOperation = 'lighter';
 
     ctx.filter = 'blur(4px)';
-    ctx.globalAlpha = 0.72;
-    ctx.drawImage(bloomA, stageX, stageY, stageSize, stageSize);
+    ctx.globalAlpha = 0.68;
+    ctx.drawImage(bloomA, bx, by, bs, bs);
 
     ctx.filter = 'blur(14px)';
-    ctx.globalAlpha = 0.78;
-    ctx.drawImage(bloomB, stageX, stageY, stageSize, stageSize);
+    ctx.globalAlpha = 0.72;
+    ctx.drawImage(bloomB, bx, by, bs, bs);
 
-    ctx.filter = 'blur(30px)';
-    ctx.globalAlpha = 0.58;
-    ctx.drawImage(bloomC, stageX, stageY, stageSize, stageSize);
+    ctx.filter = 'blur(28px)';
+    ctx.globalAlpha = 0.52;
+    ctx.drawImage(bloomC, bx, by, bs, bs);
 
-    // 3) Crisp micro-ASCII highlight pass on top so tiny glyphs sparkle sharply through the glow!
+    // 3) Crisp micro-crystal highlight pass on top
     ctx.filter = 'none';
-    ctx.globalAlpha = 0.65;
+    ctx.globalAlpha = 0.66;
     ctx.drawImage(asciiCanvas, stageX, stageY, stageSize, stageSize);
 
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+
+    // Near parallax frost crystals drifting gently across the foreground
+    drawSnowPlane(t, true, centerEnergy);
+
+    // Soft sculptural vignette at extreme corners
+    const vig = ctx.createRadialGradient(
+      viewW * 0.5, viewH * 0.5, Math.min(viewW, viewH) * 0.34,
+      viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.72
+    );
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(1, 'rgba(1, 3, 8, 0.42)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, viewW, viewH);
   }
 
   let startTime = 0;

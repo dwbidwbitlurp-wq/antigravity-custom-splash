@@ -6,12 +6,35 @@
   window.__AGY_NEWCHAT_BG_INSTALLED__ = true;
 
   const HOST_ID = 'agy-newchat-code-bg-host';
-  const userEnabled = true;
+  const GARLAND_ID = 'agy-winter-garland-host';
+  const HEADER_SEAM_ID = 'agy-header-seam-bridge';
+  const UI_STYLE_ID = 'agy-winter-ui-style';
+  const STORAGE_KEY = 'agy_winter_atmosphere_mode';
 
-  // Delicate, fine-grained micro-code symbols matching the 5th-second floating code cloud in the video
-  const MICRO_GLYPHS = ['.', '·', ':', ';', '-', '=', '+', '*', '/', '\\', '0', '1', '{', '}', '<', '>', '~', '#'];
+  // 'full' (garland + ambient snow everywhere + rich interactive new chat), 'garland' (garland only), 'off'
+  function loadAtmosphereMode() {
+    try {
+      const saved = window.localStorage && window.localStorage.getItem(STORAGE_KEY);
+      if (saved === 'full' || saved === 'garland' || saved === 'off') return saved;
+    } catch (_) {}
+    return 'full';
+  }
+  function saveAtmosphereMode(mode) {
+    try {
+      if (window.localStorage) window.localStorage.setItem(STORAGE_KEY, mode);
+    } catch (_) {}
+  }
+  let atmosphereMode = loadAtmosphereMode();
+
+  const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent || '');
+  const GARLAND_HEIGHT = 56;
+
+  // Delicate frost micro-code glyphs for the New Chat constellation cloud
+  const MICRO_GLYPHS = ['.', '·', '°', ':', ';', '-', '=', '+', '*', '/', '\\', '0', '1', '{', '}', '<', '>', '~'];
   const BRIGHT_LEVELS = 8;
-  const ATLAS_TILE = 14;
+  const GLYPH_TILE = 14;
+  const SNOW_TILE = 36;
+  const BULB_TILE = 48;
 
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
   function lerp(a, b, t) { return a + (b - a) * t; }
@@ -24,7 +47,7 @@
     return x - Math.floor(x);
   }
 
-  // --- DOM detection: active ONLY on the empty New Chat start screen ---
+  // --- DOM Helpers & Screen State Detection ---
   function isElementVisible(el) {
     if (!el || el.nodeType !== 1) return false;
     try {
@@ -50,11 +73,23 @@
 
   function detectThemeIsLight() {
     try {
-      const bg = window.getComputedStyle(document.body).backgroundColor || '';
-      const m = /rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/.exec(bg);
-      if (m) {
-        const lum = 0.299 * (+m[1]) + 0.587 * (+m[2]) + 0.114 * (+m[3]);
-        return lum > 150;
+      const checkBg = (el) => {
+        if (!el) return null;
+        const bg = window.getComputedStyle(el).backgroundColor || '';
+        const m = /rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?/.exec(bg);
+        if (!m) return null;
+        if (m[4] !== undefined && parseFloat(m[4]) < 0.08) return null;
+        return 0.299 * (+m[1]) + 0.587 * (+m[2]) + 0.114 * (+m[3]);
+      };
+      const candidates = [
+        document.querySelector('[data-testid="conversation-view"]'),
+        document.querySelector('main'),
+        document.body,
+        document.documentElement,
+      ];
+      for (let i = 0; i < candidates.length; i++) {
+        const lum = checkBg(candidates[i]);
+        if (lum !== null) return lum > 152;
       }
     } catch (_) {}
     return false;
@@ -79,136 +114,528 @@
     return null;
   }
 
-  function computeStageState() {
+  function findSidebarRoot() {
+    try {
+      const split = document.querySelector('[data-testid="sidebar-split"]');
+      if (split && split.firstElementChild && isElementVisible(split.firstElementChild)) {
+        const ch = split.firstElementChild;
+        if (ch.querySelector('[data-testid="conversation-list-sidebar"], [data-testid="settings-button"]')) {
+          return ch;
+        }
+      }
+      const list = document.querySelector('[data-testid="conversation-list-sidebar"]');
+      if (list) {
+        let cur = list.parentElement;
+        let best = null;
+        const vh = window.innerHeight || 800;
+        while (cur && cur !== document.body) {
+          const r = cur.getBoundingClientRect();
+          if (r && r.left <= 24 && r.height >= vh * 0.65 && r.width < (window.innerWidth || 1280) * 0.78) {
+            best = cur;
+          }
+          cur = cur.parentElement;
+        }
+        if (best) return best;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  let observedSidebarEl = null;
+  let sidebarResizeObs = null;
+  let cachedSidebarBgDark = '';
+  let cachedSidebarBgLight = '';
+  let rudexDetectedOnPage = false;
+
+  function readRudexSidebarCssVar() {
+    try {
+      const rootStyle = window.getComputedStyle(document.documentElement);
+      const vars = ['--sidebar-background', '--bg-sidebar', '--sidebar', '--color-sidebar'];
+      for (let i = 0; i < vars.length; i++) {
+        const val = (rootStyle.getPropertyValue(vars[i]) || '').trim();
+        if (val && val !== 'transparent' && val !== 'none') return val;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  function syncSidebarWideLock(isLight) {
+    const sb = findSidebarRoot();
+    if (!sb) return null;
+    const r = sb.getBoundingClientRect();
+    if (!r || r.width < 80) return sb;
+
+    // Detect Rudex dynamically so non-Rudex installs are never altered, and any Rudex theme keeps its exact sidebar color
+    const rudexTagged = sb.getAttribute('data-rudex-bg-sidebar') === '1' || Boolean(sb.querySelector('[data-rudex-bg-sidebar="1"]'));
+    if (rudexTagged || document.getElementById('rudex-studio-host') || document.querySelector('[data-rudex-theme-composer="1"]')) {
+      rudexDetectedOnPage = true;
+    }
+
+    if (r.width <= 380 && rudexTagged) {
+      try {
+        const target = sb.getAttribute('data-rudex-bg-sidebar') === '1' ? sb : sb.querySelector('[data-rudex-bg-sidebar="1"]');
+        const bg = target ? window.getComputedStyle(target).backgroundColor : '';
+        const m = /rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?/.exec(bg || '');
+        if (m && (m[4] === undefined || parseFloat(m[4]) > 0.65)) {
+          if (isLight) cachedSidebarBgLight = bg;
+          else cachedSidebarBgDark = bg;
+        }
+      } catch (_) {}
+    }
+
+    let lockedColor = isLight ? cachedSidebarBgLight : cachedSidebarBgDark;
+    if (!lockedColor && rudexDetectedOnPage) {
+      lockedColor = readRudexSidebarCssVar();
+    }
+
+    if (lockedColor && document.documentElement) {
+      document.documentElement.style.setProperty('--agy-locked-sidebar-bg', lockedColor);
+    }
+
+    // Past 380px Rudex drops data-rudex-bg-sidebar; lock the user's own Rudex sidebar color cleanly so expanding never breaks!
+    if (rudexDetectedOnPage && lockedColor && r.width > 376) {
+      if (sb.getAttribute('data-agy-sidebar-lock') !== '1') {
+        sb.setAttribute('data-agy-sidebar-lock', '1');
+      }
+    } else if (sb.hasAttribute('data-agy-sidebar-lock')) {
+      sb.removeAttribute('data-agy-sidebar-lock');
+    }
+
+    if (observedSidebarEl !== sb && typeof ResizeObserver === 'function') {
+      observedSidebarEl = sb;
+      try {
+        if (sidebarResizeObs) sidebarResizeObs.disconnect();
+        sidebarResizeObs = new ResizeObserver(() => {
+          syncSidebarWideLock(isLightMode);
+          scheduleRefresh(40);
+        });
+        sidebarResizeObs.observe(sb);
+      } catch (_) {}
+    }
+    return sb;
+  }
+
+  function findGreetingRect(isNewChat) {
+    if (!isNewChat) return null;
+    try {
+      const el = document.querySelector('[data-preview-greeting="1"], [data-testid="home-greeting"], [data-rudex-greeting="1"]');
+      if (el && isElementVisible(el)) {
+        const r = el.getBoundingClientRect();
+        if (r && r.width >= 40 && r.height >= 20) return r;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function computeLayoutState() {
+    const vw = Math.max(320, window.innerWidth || 1280);
+    const vh = Math.max(240, window.innerHeight || 800);
+
     if (window.__AGY_NEWCHAT_BG_PREVIEW__) {
+      const previewMode = window.__AGY_WINTER_PREVIEW_MODE__ || 'newchat';
+      const isNewChat = previewMode === 'newchat';
       const comp = document.querySelector('[data-preview-composer="1"]');
       const compRect = comp ? comp.getBoundingClientRect() : null;
+      const side = document.querySelector('[data-preview-sidebar="1"]');
+      const sideRect = side ? side.getBoundingClientRect() : null;
+      const readEl = document.querySelector('[data-preview-reading="1"]');
+      const readRect = readEl ? readEl.getBoundingClientRect() : null;
+      const stageLeft = sideRect ? Math.round(sideRect.right) : 0;
       return {
-        isNewChat: true,
-        isLight: false,
-        stageRect: { left: 0, top: 0, width: window.innerWidth || 1280, height: window.innerHeight || 800 },
+        isNewChat,
+        isLight: Boolean(window.__AGY_WINTER_PREVIEW_LIGHT__),
+        fullRect: { left: 0, top: 0, width: vw, height: vh },
+        stageRect: { left: stageLeft, top: 0, width: Math.max(240, vw - stageLeft), height: vh },
         composerRect: compRect,
+        greetingRect: findGreetingRect(isNewChat),
+        readingRect: isNewChat ? null : readRect,
       };
     }
 
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 800;
-
-    // Must have ZERO rendered chat messages (true empty New Chat screen)
-    const userMsgs = document.querySelectorAll('[data-testid="user-message-content"]');
-    if (userMsgs && userMsgs.length > 0) return { isNewChat: false };
-    const agentResps = document.querySelectorAll('[data-testid="agent-response"]');
-    if (agentResps && agentResps.length > 0) return { isNewChat: false };
-
+    const isLight = detectThemeIsLight();
+    const lockedSidebar = syncSidebarWideLock(isLight);
     const composer = findVisibleComposer();
-    if (!composer) return { isNewChat: false };
-    const compRect = composer.getBoundingClientRect();
-    if (!compRect || compRect.width < 180) return { isNewChat: false };
+    const compRect = composer ? composer.getBoundingClientRect() : null;
 
-    try {
-      const pathStr = String(window.location.pathname || '') + String(window.location.search || '') + String(window.location.hash || '');
-      const cleanPath = pathStr.replace(/([?&#](?:token|bootstrap|bootstrapToken)=[^&#]*)/gi, '');
-      if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(cleanPath)) {
-        return { isNewChat: false };
-      }
-    } catch (_) {}
-
+    // Detect sidebar & main pane bounds for both New Chat staging and active-chat quiet zones
     let stageLeft = 0;
     let stageRight = vw;
     let stageTop = 0;
+
+    if (lockedSidebar && isElementVisible(lockedSidebar)) {
+      const sr = lockedSidebar.getBoundingClientRect();
+      if (sr.left <= 24 && sr.width >= 110 && sr.width <= vw * 0.72 && sr.height >= vh * 0.5) {
+        if (!compRect || sr.right <= compRect.left + 28) {
+          stageLeft = Math.max(stageLeft, Math.round(sr.right));
+        }
+      }
+    }
+
     const sides = document.querySelectorAll('aside, nav[aria-label], [data-testid="sidebar"], [data-rudex-bg-sidebar="1"]');
     for (let i = 0; i < sides.length; i++) {
       const s = sides[i];
       if (!s || isInsideProtectedUi(s) || !isElementVisible(s)) continue;
       const r = s.getBoundingClientRect();
-      if (r.left <= 24 && r.width >= 110 && r.width <= 460 && r.height >= vh * 0.5 && r.right <= compRect.left + 24) {
-        stageLeft = Math.max(stageLeft, Math.round(r.right));
-      } else if (r.right >= vw - 24 && r.left >= compRect.right - 24 && r.width >= 160 && r.height >= vh * 0.5) {
-        stageRight = Math.min(stageRight, Math.round(r.left));
+      if (r.left <= 24 && r.width >= 110 && r.width <= vw * 0.72 && r.height >= vh * 0.5) {
+        if (!compRect || r.right <= compRect.left + 28) {
+          stageLeft = Math.max(stageLeft, Math.round(r.right));
+        }
+      } else if (r.right >= vw - 24 && r.width >= 160 && r.height >= vh * 0.5) {
+        if (!compRect || r.left >= compRect.right - 28) {
+          stageRight = Math.min(stageRight, Math.round(r.left));
+        }
       }
     }
 
-    const mainPane = composer.closest('main, [data-testid="chat-container"], [data-testid="conversation-view"]');
+    const mainPane = composer
+      ? composer.closest('main, [data-testid="chat-container"], [data-testid="conversation-view"]')
+      : document.querySelector('main, [data-testid="conversation-view"]');
     if (mainPane && isElementVisible(mainPane)) {
       const mr = mainPane.getBoundingClientRect();
-      if (mr.width >= 320 && mr.height >= vh * 0.5) {
+      if (mr.width >= 260 && mr.height >= vh * 0.5) {
         stageLeft = Math.max(stageLeft, Math.round(mr.left));
         stageRight = Math.min(stageRight, Math.round(mr.right));
         stageTop = Math.max(stageTop, Math.round(mr.top));
       }
     }
 
+    const stageRect = {
+      left: stageLeft,
+      top: stageTop,
+      width: Math.max(240, stageRight - stageLeft),
+      height: Math.max(240, vh - stageTop),
+    };
+
+    // Determine whether we are on the true empty New Chat screen
+    let isNewChat = false;
+    if (composer && compRect && compRect.width >= 180) {
+      const userMsgs = document.querySelectorAll('[data-testid="user-message-content"]');
+      const agentResps = document.querySelectorAll('[data-testid="agent-response"]');
+      if ((!userMsgs || userMsgs.length === 0) && (!agentResps || agentResps.length === 0)) {
+        let hasUuidRoute = false;
+        try {
+          const pathStr = String(window.location.pathname || '') + String(window.location.search || '') + String(window.location.hash || '');
+          const cleanPath = pathStr.replace(/([?&#](?:token|bootstrap|bootstrapToken)=[^&#]*)/gi, '');
+          if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(cleanPath)) {
+            hasUuidRoute = true;
+          }
+        } catch (_) {}
+        if (!hasUuidRoute) isNewChat = true;
+      }
+    }
+
+    const greetingRect = findGreetingRect(isNewChat);
+
+    // Measure central reading quiet-zone in active chats / settings so snow never distracts from reading text
+    let readingRect = null;
+    if (!isNewChat) {
+      const colW = Math.min(stageRect.width * 0.82, 780);
+      const cx = stageRect.left + stageRect.width * 0.5;
+      readingRect = {
+        left: Math.round(cx - colW * 0.5),
+        top: Math.max(46, stageRect.top + 36),
+        right: Math.round(cx + colW * 0.5),
+        bottom: compRect ? Math.max(120, Math.round(compRect.top - 12)) : vh - 36,
+      };
+    }
+
     return {
-      isNewChat: true,
-      isLight: detectThemeIsLight(),
-      stageRect: {
-        left: stageLeft,
-        top: stageTop,
-        width: Math.max(240, stageRight - stageLeft),
-        height: Math.max(240, vh - stageTop),
-      },
+      isNewChat,
+      isLight,
+      fullRect: { left: 0, top: 0, width: vw, height: vh },
+      stageRect,
       composerRect: compRect,
+      greetingRect,
+      readingRect,
     };
   }
 
-  // --- Pre-baked Crisp Micro-Glyph Sprite Atlases (Dark & Light) ---
+  // --- Pre-baked Sprite Atlases (Zero per-frame shadowBlur or text rendering!) ---
+
+  // 1) Frost + Champagne Micro-Code Atlas (for New Chat constellation)
   function createGlyphAtlas(light) {
     const c = document.createElement('canvas');
-    c.width = MICRO_GLYPHS.length * ATLAS_TILE;
-    c.height = BRIGHT_LEVELS * ATLAS_TILE;
+    c.width = MICRO_GLYPHS.length * GLYPH_TILE;
+    // Rows 0..BRIGHT_LEVELS-1 = Glacier Frost; Rows BRIGHT_LEVELS..2*BRIGHT_LEVELS-1 = Warm Champagne Starlight
+    c.height = BRIGHT_LEVELS * 2 * GLYPH_TILE;
     const g = c.getContext('2d', { alpha: true });
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.font = `600 ${Math.round(ATLAS_TILE * 0.72)}px ui-monospace, "Cascadia Mono", "Consolas", monospace`;
+    g.font = `600 ${Math.round(GLYPH_TILE * 0.72)}px ui-monospace, "Cascadia Mono", "Consolas", monospace`;
 
-    // Electric sapphire -> vivid azure -> ice cyan -> pure crisp white
-    const darkPalette = [
-      [18,  84, 232, 0.34],
-      [28, 124, 255, 0.48],
-      [48, 168, 255, 0.62],
-      [82, 206, 255, 0.76],
-      [136, 230, 255, 0.86],
-      [190, 244, 255, 0.94],
-      [230, 252, 255, 0.98],
+    const darkFrost = [
+      [32,  94, 210, 0.30],
+      [52, 138, 240, 0.44],
+      [84, 182, 255, 0.58],
+      [126, 212, 255, 0.72],
+      [172, 232, 255, 0.82],
+      [212, 246, 255, 0.90],
+      [238, 252, 255, 0.96],
       [255, 255, 255, 1.00],
     ];
-    const lightPalette = [
-      [32,  82, 195, 0.16],
-      [26,  76, 200, 0.24],
-      [20,  68, 205, 0.32],
-      [16,  62, 210, 0.40],
-      [12,  56, 205, 0.48],
-      [10,  48, 195, 0.56],
-      [8,   42, 180, 0.65],
-      [6,   34, 160, 0.76],
+    const darkGold = [
+      [158, 122,  72, 0.30],
+      [196, 154,  92, 0.44],
+      [230, 184, 114, 0.58],
+      [248, 206, 138, 0.72],
+      [255, 224, 166, 0.84],
+      [255, 238, 196, 0.92],
+      [255, 248, 224, 0.96],
+      [255, 253, 244, 1.00],
     ];
-    const pal = light ? lightPalette : darkPalette;
+    const lightFrost = [
+      [62, 108, 178, 0.16],
+      [52, 100, 176, 0.23],
+      [44,  92, 174, 0.31],
+      [36,  84, 170, 0.38],
+      [28,  76, 164, 0.46],
+      [22,  68, 156, 0.54],
+      [18,  60, 148, 0.62],
+      [14,  52, 138, 0.72],
+    ];
+    const lightGold = [
+      [164, 118,  46, 0.18],
+      [160, 112,  40, 0.26],
+      [154, 104,  34, 0.34],
+      [148,  98,  30, 0.42],
+      [142,  92,  26, 0.50],
+      [134,  84,  22, 0.58],
+      [126,  78,  18, 0.66],
+      [118,  70,  16, 0.74],
+    ];
 
-    for (let lv = 0; lv < BRIGHT_LEVELS; lv++) {
-      const [r, gr, b, a] = pal[lv];
-      g.fillStyle = `rgba(${r},${gr},${b},${a})`;
-      // Delicate micro-glow baked cleanly into the top brightness levels (zero muddy blob!)
-      if (!light && lv >= 3) {
-        g.shadowColor = `rgba(38, 168, 255, ${(0.28 + lv * 0.08).toFixed(2)})`;
-        g.shadowBlur = lv >= 6 ? 5 : 3;
-      } else {
-        g.shadowBlur = 0;
-      }
-      for (let gi = 0; gi < MICRO_GLYPHS.length; gi++) {
-        g.fillText(MICRO_GLYPHS[gi], gi * ATLAS_TILE + ATLAS_TILE * 0.5, lv * ATLAS_TILE + ATLAS_TILE * 0.54);
+    const palettes = light ? [lightFrost, lightGold] : [darkFrost, darkGold];
+    for (let pIdx = 0; pIdx < 2; pIdx++) {
+      const pal = palettes[pIdx];
+      for (let lv = 0; lv < BRIGHT_LEVELS; lv++) {
+        const [r, gr, b, a] = pal[lv];
+        const row = pIdx * BRIGHT_LEVELS + lv;
+        g.fillStyle = `rgba(${r},${gr},${b},${a})`;
+        if (!light && lv >= 4) {
+          g.shadowColor = pIdx === 1
+            ? `rgba(255, 206, 128, ${(0.24 + lv * 0.06).toFixed(2)})`
+            : `rgba(118, 206, 255, ${(0.24 + lv * 0.06).toFixed(2)})`;
+          g.shadowBlur = lv >= 6 ? 4 : 2.5;
+        } else {
+          g.shadowBlur = 0;
+        }
+        for (let gi = 0; gi < MICRO_GLYPHS.length; gi++) {
+          g.fillText(MICRO_GLYPHS[gi], gi * GLYPH_TILE + GLYPH_TILE * 0.5, row * GLYPH_TILE + GLYPH_TILE * 0.54);
+        }
       }
     }
     return c;
   }
 
-  let atlasDark = null;
-  let atlasLight = null;
+  // 2) Crisp Geometric Snowflake & Starlight Atlas (5 shapes x 2 tints: Frost Ice & Warm Champagne)
+  function drawCrystalArm(c, len, branchAt, branchLen) {
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(0, -len);
+    if (branchLen > 0) {
+      c.moveTo(0, -branchAt);
+      c.lineTo(-branchLen * 0.76, -branchAt - branchLen * 0.64);
+      c.moveTo(0, -branchAt);
+      c.lineTo(branchLen * 0.76, -branchAt - branchLen * 0.64);
+    }
+    c.stroke();
+  }
 
-  // --- Physical Micro-Code Particle Cloud (1150 tiny delicate drifting symbols + ~96 neural chain nodes!) ---
-  const PARTICLE_COUNT = 1150;
-  const CHAIN_NODE_COUNT = 128;
-  const particles = [];
-  const microSparks = []; // Crisp tiny bouncing code sparks popped on click (ZERO ugly wave ring!)
+  function createSnowAtlas(light) {
+    const c = document.createElement('canvas');
+    c.width = 5 * SNOW_TILE;
+    c.height = 2 * SNOW_TILE;
+    const g = c.getContext('2d', { alpha: true });
+
+    const tints = light
+      ? [
+          { core: '78, 126, 192', edge: '112, 158, 218' },  // Cool frost slate on light bg
+          { core: '186, 134, 52', edge: '214, 166, 86' },   // Refined warm gold on light bg
+        ]
+      : [
+          { core: '238, 248, 255', edge: '138, 212, 255' }, // Glacier ice white
+          { core: '255, 244, 214', edge: '255, 202, 118' }, // Warm champagne starlight
+        ];
+
+    for (let row = 0; row < 2; row++) {
+      const t = tints[row];
+      const cy = row * SNOW_TILE + SNOW_TILE * 0.5;
+
+      // Shape 0: Soft bokeh orb
+      {
+        const cx = 0 * SNOW_TILE + SNOW_TILE * 0.5;
+        const grad = g.createRadialGradient(cx, cy, 0, cx, cy, SNOW_TILE * 0.44);
+        grad.addColorStop(0, `rgba(${t.core}, ${light ? 0.62 : 0.92})`);
+        grad.addColorStop(0.36, `rgba(${t.edge}, ${light ? 0.24 : 0.40})`);
+        grad.addColorStop(1, `rgba(${t.edge}, 0)`);
+        g.fillStyle = grad;
+        g.beginPath();
+        g.arc(cx, cy, SNOW_TILE * 0.44, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      // Shape 1: Crisp micro frost dot
+      {
+        const cx = 1 * SNOW_TILE + SNOW_TILE * 0.5;
+        const grad = g.createRadialGradient(cx, cy, 0, cx, cy, SNOW_TILE * 0.30);
+        grad.addColorStop(0, `rgba(${t.core}, 0.96)`);
+        grad.addColorStop(0.55, `rgba(${t.core}, 0.62)`);
+        grad.addColorStop(1, `rgba(${t.edge}, 0)`);
+        g.fillStyle = grad;
+        g.beginPath();
+        g.arc(cx, cy, SNOW_TILE * 0.30, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      // Shape 2: Minimal 6-point geometric frost star
+      {
+        const cx = 2 * SNOW_TILE + SNOW_TILE * 0.5;
+        g.save();
+        g.translate(cx, cy);
+        g.strokeStyle = `rgba(${t.core}, 0.92)`;
+        g.lineWidth = 1.65;
+        g.lineCap = 'round';
+        for (let k = 0; k < 6; k++) {
+          drawCrystalArm(g, SNOW_TILE * 0.36, 0, 0);
+          g.rotate(Math.PI / 3);
+        }
+        g.fillStyle = `rgba(${t.core}, 0.98)`;
+        g.beginPath();
+        g.arc(0, 0, 2.0, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      }
+
+      // Shape 3: Delicate Nordic 6-point dendrite with chevron branches
+      {
+        const cx = 3 * SNOW_TILE + SNOW_TILE * 0.5;
+        g.save();
+        g.translate(cx, cy);
+        g.strokeStyle = `rgba(${t.core}, 0.92)`;
+        g.lineWidth = 1.45;
+        g.lineCap = 'round';
+        for (let k = 0; k < 6; k++) {
+          drawCrystalArm(g, SNOW_TILE * 0.39, SNOW_TILE * 0.21, SNOW_TILE * 0.14);
+          g.rotate(Math.PI / 3);
+        }
+        g.fillStyle = `rgba(${t.core}, 0.95)`;
+        g.beginPath();
+        g.arc(0, 0, 1.9, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      }
+
+      // Shape 4: Crisp 4-point diamond starlight glint
+      {
+        const cx = 4 * SNOW_TILE + SNOW_TILE * 0.5;
+        g.save();
+        g.translate(cx, cy);
+        const grad = g.createRadialGradient(0, 0, 0, 0, 0, SNOW_TILE * 0.42);
+        grad.addColorStop(0, `rgba(${t.core}, 0.92)`);
+        grad.addColorStop(0.28, `rgba(${t.edge}, 0.34)`);
+        grad.addColorStop(1, `rgba(${t.edge}, 0)`);
+        g.fillStyle = grad;
+        g.beginPath();
+        g.arc(0, 0, SNOW_TILE * 0.42, 0, Math.PI * 2);
+        g.fill();
+
+        const rOut = SNOW_TILE * 0.36;
+        const rIn = SNOW_TILE * 0.06;
+        g.fillStyle = `rgba(${t.core}, 0.98)`;
+        g.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const rad = k % 2 === 0 ? rOut : rIn;
+          const a = (k * Math.PI) / 4;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (k === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.closePath();
+        g.fill();
+        g.restore();
+      }
+    }
+    return c;
+  }
+
+  // 3) Modern Fairy-Light Dewdrop Micro-LED Atlas (4 curated Nordic holiday tones)
+  // 0: Warm Champagne, 1: Soft Candle Amber, 2: Glacier Ice White, 3: Whisper Frost Rose
+  function createBulbAtlas(light) {
+    const c = document.createElement('canvas');
+    c.width = 4 * BULB_TILE;
+    c.height = BULB_TILE;
+    const g = c.getContext('2d', { alpha: true });
+
+    const tones = light
+      ? [
+          { core: '255, 245, 214', mid: '236, 174, 72', halo: '232, 164, 56' },
+          { core: '255, 236, 194', mid: '226, 140, 48', halo: '218, 128, 38' },
+          { core: '240, 250, 255', mid: '98, 172, 236', halo: '84, 156, 224' },
+          { core: '255, 236, 242', mid: '226, 118, 146', halo: '218, 108, 138' },
+        ]
+      : [
+          { core: '255, 250, 234', mid: '255, 220, 152', halo: '255, 198, 106' },
+          { core: '255, 244, 216', mid: '255, 186, 102', halo: '255, 162, 68' },
+          { core: '244, 252, 255', mid: '196, 236, 255', halo: '122, 206, 255' },
+          { core: '255, 242, 246', mid: '255, 182, 202', halo: '246, 138, 168' },
+        ];
+
+    const half = BULB_TILE * 0.5;
+    for (let i = 0; i < tones.length; i++) {
+      const t = tones[i];
+      const cx = i * BULB_TILE + half;
+      const cy = half;
+
+      // Soft airy bokeh halo
+      const halo = g.createRadialGradient(cx, cy, 0, cx, cy, half * 0.94);
+      halo.addColorStop(0, `rgba(${t.mid}, ${light ? 0.58 : 0.62})`);
+      halo.addColorStop(0.24, `rgba(${t.halo}, ${light ? 0.24 : 0.26})`);
+      halo.addColorStop(0.58, `rgba(${t.halo}, ${light ? 0.06 : 0.08})`);
+      halo.addColorStop(1, `rgba(${t.halo}, 0)`);
+      g.fillStyle = halo;
+      g.beginPath();
+      g.arc(cx, cy, half * 0.94, 0, Math.PI * 2);
+      g.fill();
+
+      // Tiny dewdrop filament glass core
+      const bulbGrad = g.createRadialGradient(cx - 0.5, cy - 0.5, 0, cx, cy, 4.2);
+      bulbGrad.addColorStop(0, `rgba(${t.core}, 1)`);
+      bulbGrad.addColorStop(0.55, `rgba(${t.mid}, 0.95)`);
+      bulbGrad.addColorStop(1, `rgba(${t.halo}, 0)`);
+      g.fillStyle = bulbGrad;
+      g.beginPath();
+      g.arc(cx, cy, 4.2, 0, Math.PI * 2);
+      g.fill();
+
+      // Pinpoint white-hot specular glint
+      g.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      g.beginPath();
+      g.arc(cx, cy, 1.35, 0, Math.PI * 2);
+      g.fill();
+    }
+    return c;
+  }
+
+  let glyphAtlasDark = null;
+  let glyphAtlasLight = null;
+  let snowAtlasDark = null;
+  let snowAtlasLight = null;
+  let bulbAtlasDark = null;
+  let bulbAtlasLight = null;
+
+  // --- Simulation State ---
+  const AMBIENT_SNOW_COUNT = 78;   // Always-on across entire window (chats, sidebar, settings)
+  const NEWCHAT_SNOW_COUNT = 98;   // Extra richer snowfall + bokeh on New Chat stage
+  const CODE_PARTICLE_COUNT = 540; // Delicate frost-code nebula on New Chat stage
+  const CHAIN_NODE_COUNT = 86;     // First N code particles act as frost-constellation hubs
+
+  const ambientFlakes = [];
+  const newChatFlakes = [];
+  const codeParticles = [];
+  const burstSparks = [];
+  const garlandBulbs = [];
+  let garlandSpans = [];
 
   let hostEl = null;
   let canvas = null;
@@ -216,179 +643,743 @@
   let bloomCanvas = null;
   let bloomCtx = null;
 
-  let canvasInitialized = false;
-  let isActive = false;
+  let garlandHostEl = null;
+  let garlandCanvas = null;
+  let garlandCtx = null;
+  let headerSeamEl = null;
+
+  let initialized = false;
   let isLightMode = false;
+  let targetNewChat = false;
+  let newChatBlend = 0;
   let rafId = 0;
+
+  let winW = 1280;
+  let winH = 800;
+  let dpr = 1;
   let stageRect = { left: 0, top: 0, width: 1280, height: 800 };
   let composerRect = null;
-  let viewW = 0;
-  let viewH = 0;
-  let dpr = 1;
+  let greetingRect = null;
+  let readingRect = null;
 
-  const pointer = { x: -9999, y: -9999, vx: 0, vy: 0, active: false, down: false };
+  const pointer = { x: -9999, y: -9999, vx: 0, vy: 0, active: false, down: false, dragEmitAccum: 0 };
 
-  function initParticles(w, h) {
-    particles.length = 0;
-    const width = Math.max(320, w || 1280);
-    const height = Math.max(240, h || 800);
+  function initAmbientFlakes(w, h) {
+    ambientFlakes.length = 0;
+    for (let i = 0; i < AMBIENT_SNOW_COUNT; i++) {
+      const depth = 0.35 + hash1(i * 4.7 + 2) * 0.85;
+      const isGold = hash1(i * 9.1 + 33) < 0.11;
+      const rShape = hash1(i * 6.3 + 11);
+      const shape = isGold
+        ? (rShape < 0.65 ? 4 : 1)
+        : (depth > 0.92 ? (rShape < 0.55 ? 3 : 2) : (rShape < 0.58 ? 1 : 0));
+      ambientFlakes.push({
+        x: hash1(i * 2.13 + 5) * w,
+        y: hash1(i * 3.71 + 9) * h,
+        vx: 0,
+        vy: 0,
+        fallSpeed: (13 + hash1(i * 5.3 + 7) * 24) * depth,
+        driftBase: (hash1(i * 7.9 + 13) - 0.35) * 9,
+        swayAmp: 7 + hash1(i * 11.3 + 4) * 16,
+        swayFreq: 0.32 + hash1(i * 13.7 + 8) * 0.48,
+        phase: hash1(i * 17.1 + 19) * Math.PI * 2,
+        rot: hash1(i * 21.9 + 3) * Math.PI * 2,
+        rotSpeed: (hash1(i * 23.3 + 6) - 0.5) * 0.72,
+        size: isGold ? (4.4 + depth * 3.6) : (depth > 0.92 ? (6.4 + depth * 4.4) : (2.6 + depth * 3.8)),
+        baseAlpha: isGold ? (0.32 + depth * 0.28) : (0.18 + depth * 0.32),
+        depth,
+        shape,
+        tintRow: isGold ? 1 : 0,
+      });
+    }
+  }
 
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
-      // First CHAIN_NODE_COUNT particles double as subtle constellation/network chain hubs!
+  function initNewChatStageParticles(sr) {
+    const sw = Math.max(240, sr.width);
+    const sh = Math.max(240, sr.height);
+
+    // Extra rich crystalline snow & bokeh unique to New Chat
+    newChatFlakes.length = 0;
+    for (let i = 0; i < NEWCHAT_SNOW_COUNT; i++) {
+      const depth = 0.45 + hash1(i * 5.17 + 101) * 0.95;
+      const isGold = hash1(i * 8.91 + 47) < 0.18;
+      const rShape = hash1(i * 6.73 + 23);
+      const shape = isGold
+        ? (rShape < 0.72 ? 4 : 0)
+        : (depth > 0.98 ? (rShape < 0.56 ? 3 : 2) : (rShape < 0.52 ? 0 : (rShape < 0.8 ? 1 : 2)));
+      newChatFlakes.push({
+        x: hash1(i * 2.71 + 19) * sw,
+        y: hash1(i * 4.19 + 31) * sh,
+        vx: 0,
+        vy: 0,
+        fallSpeed: (16 + hash1(i * 7.13 + 5) * 30) * depth,
+        driftBase: (hash1(i * 9.37 + 11) - 0.32) * 12,
+        swayAmp: 9 + hash1(i * 12.1 + 17) * 20,
+        swayFreq: 0.36 + hash1(i * 14.3 + 9) * 0.52,
+        phase: hash1(i * 19.7 + 29) * Math.PI * 2,
+        rot: hash1(i * 25.1 + 7) * Math.PI * 2,
+        rotSpeed: (hash1(i * 27.3 + 13) - 0.5) * 0.95,
+        size: isGold ? (5.5 + depth * 5.2) : (depth > 0.98 ? (7.4 + depth * 5.6) : (3.4 + depth * 5.2)),
+        baseAlpha: isGold ? (0.42 + depth * 0.34) : (0.24 + depth * 0.38),
+        depth,
+        shape,
+        tintRow: isGold ? 1 : 0,
+        energy: 0,
+      });
+    }
+
+    // Frost-code & champagne starlight constellation cloud
+    codeParticles.length = 0;
+    for (let i = 0; i < CODE_PARTICLE_COUNT; i++) {
       const isChainNode = i < CHAIN_NODE_COUNT;
-      const isCloud = isChainNode ? (i < 60) : (i < 700);
+      const isCloud = isChainNode ? (i < 54) : (i < 380);
       let hx, hy;
       if (isCloud) {
         const ang = hash1(i * 3.17 + 1) * Math.PI * 2;
         const rad = Math.pow(hash1(i * 7.31 + 11), 0.62);
-        hx = width * (0.5 + Math.cos(ang) * rad * (isChainNode ? 0.36 : 0.29));
-        hy = height * (0.46 + (hash1(i * 5.43 + 23) * 2 - 1) * 0.45);
+        hx = sw * (0.5 + Math.cos(ang) * rad * (isChainNode ? 0.38 : 0.31));
+        hy = sh * (0.44 + (hash1(i * 5.43 + 23) * 2 - 1) * 0.44);
       } else {
-        hx = hash1(i * 4.13 + 3) * width;
-        hy = hash1(i * 6.79 + 9) * height;
+        hx = hash1(i * 4.13 + 3) * sw;
+        hy = hash1(i * 6.79 + 9) * sh;
       }
 
       const depth = 0.55 + hash1(i * 9.7 + 2) * 0.65;
-      particles.push({
+      const isGold = hash1(i * 15.7 + 71) < (isChainNode ? 0.24 : 0.16);
+      codeParticles.push({
         x: hx,
         y: hy,
         hx,
         hy,
         vx: 0,
         vy: 0,
-        driftSpeed: (10 + hash1(i * 8.11 + 5) * 20) * depth,
-        swayAmp: 6 + hash1(i * 11.9 + 7) * 18,
-        swayFreq: 0.35 + hash1(i * 13.3 + 4) * 0.55,
+        driftSpeed: (7 + hash1(i * 8.11 + 5) * 14) * depth,
+        swayAmp: 6 + hash1(i * 11.9 + 7) * 16,
+        swayFreq: 0.32 + hash1(i * 13.3 + 4) * 0.48,
         phase: hash1(i * 17.7 + 13) * Math.PI * 2,
         isCloud,
         isChainNode,
+        isGold,
         depth,
         glyphIdx: Math.floor(hash1(i * 23.1 + 19) * MICRO_GLYPHS.length),
-        baseBright: (isChainNode ? 0.56 : (isCloud ? 0.40 : 0.20)) + hash1(i * 19.3 + 4) * (isCloud ? 0.48 : 0.34),
+        baseBright: (isChainNode ? 0.52 : (isCloud ? 0.34 : 0.18)) + hash1(i * 19.3 + 4) * (isCloud ? 0.42 : 0.28),
         energy: 0,
       });
     }
   }
 
-  function ensureElements() {
-    if (hostEl && document.body && document.body.contains(hostEl)) return;
-    if (!document.body) return;
+  function rebuildGarlandLayout(w) {
+    garlandBulbs.length = 0;
+    garlandSpans = [];
 
-    atlasDark = createGlyphAtlas(false);
-    atlasLight = createGlyphAtlas(true);
+    const leftPad = IS_MAC ? 78 : 8;
+    const rightPad = IS_MAC ? 14 : 148; // Keep Windows - □ × controls 100% crisp and clear
+    const usableW = Math.max(180, w - leftPad - rightPad);
 
-    hostEl = document.createElement('div');
-    hostEl.id = HOST_ID;
-    hostEl.setAttribute('data-rudex-ignore', '1');
-    hostEl.setAttribute('aria-hidden', 'true');
-    hostEl.style.cssText = [
-      'position:fixed',
-      'left:0',
-      'top:0',
-      'width:100%',
-      'height:100%',
-      'pointer-events:none',
-      'z-index:2',
-      'overflow:hidden',
-      'opacity:0',
-      'transition:opacity 320ms cubic-bezier(0.22, 1, 0.36, 1)',
-      'mix-blend-mode:screen',
-    ].join(';');
+    const spanCount = Math.max(2, Math.round(usableW / 192));
+    const spanW = usableW / spanCount;
 
-    canvas = document.createElement('canvas');
-    canvas.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;';
-    hostEl.appendChild(canvas);
-    document.body.appendChild(hostEl);
+    // Curated modern Nordic holiday tone sequence (warm champagne dominant + ice white + subtle rose)
+    const toneCycle = [0, 2, 0, 1, 0, 2, 0, 3, 0, 1, 2, 0];
+    let bulbCounter = 0;
 
-    ctx = canvas.getContext('2d', { alpha: true });
-    bloomCanvas = document.createElement('canvas');
-    bloomCtx = bloomCanvas.getContext('2d', { alpha: true });
-    canvasInitialized = false;
-  }
+    for (let s = 0; s < spanCount; s++) {
+      const x0 = leftPad + s * spanW;
+      const x1 = x0 + spanW;
+      const sag = 9.5 + (s % 2) * 3.0 + hash1(s * 5.7 + 3) * 2.2; // Graceful architectural 9.5..14.7px dip
+      const spanObj = { x0, x1, y0: 0.5, y1: 0.5, sag, swayOffset: 0, swayVel: 0, phase: s * 1.15 };
+      garlandSpans.push(spanObj);
 
-  function syncCanvasSize(rect) {
-    if (!hostEl || !canvas) return;
-    const w = Math.max(240, Math.round(rect.width));
-    const h = Math.max(240, Math.round(rect.height));
-    hostEl.style.left = rect.left + 'px';
-    hostEl.style.top = rect.top + 'px';
-    hostEl.style.width = w + 'px';
-    hostEl.style.height = h + 'px';
-    hostEl.style.mixBlendMode = isLightMode ? 'multiply' : 'screen';
-
-    if (!canvasInitialized || w !== viewW || h !== viewH) {
-      const prevW = viewW || w;
-      const prevH = viewH || h;
-      viewW = w;
-      viewH = h;
-      dpr = Math.min(window.devicePixelRatio || 1, 1.75);
-      canvas.width = Math.round(viewW * dpr);
-      canvas.height = Math.round(viewH * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      bloomCanvas.width = Math.max(120, Math.round(viewW * 0.22));
-      bloomCanvas.height = Math.max(90, Math.round(viewH * 0.22));
-
-      if (!canvasInitialized || particles.length === 0) {
-        initParticles(viewW, viewH);
-      } else {
-        const sx = viewW / prevW;
-        const sy = viewH / prevH;
-        for (let i = 0; i < particles.length; i++) {
-          particles[i].x *= sx;
-          particles[i].y *= sy;
-          particles[i].hx *= sx;
-          particles[i].hy *= sy;
-        }
+      const bulbsPerSpan = Math.max(3, Math.round(spanW / 44));
+      for (let b = 1; b <= bulbsPerSpan; b++) {
+        const u = b / (bulbsPerSpan + 1);
+        const bx = lerp(x0, x1, u);
+        // Quadratic Bezier curve y(u) with control point at y = 0.5 + sag * 2
+        const by = 0.5 + 4 * sag * u * (1 - u);
+        const tone = toneCycle[bulbCounter % toneCycle.length];
+        bulbCounter++;
+        garlandBulbs.push({
+          spanIdx: s,
+          u,
+          bx,
+          by,
+          tone,
+          phase: hash1(bulbCounter * 11.7 + 2) * Math.PI * 2,
+          speed: 0.85 + hash1(bulbCounter * 17.3 + 5) * 0.85,
+          glintSeed: hash1(bulbCounter * 29.1 + 9),
+          hoverBoost: 0,
+        });
       }
-      canvasInitialized = true;
     }
   }
 
-  // Native tactile physical scatter-bounce ("отскок") on click — ZERO ugly wave circle!
-  function triggerClickBounce(lx, ly) {
-    const radius = 195;
+  function ensureUiStyle() {
+    if (!document.head && !document.body) return;
+    if (document.getElementById(UI_STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = UI_STYLE_ID;
+    style.setAttribute('data-rudex-ignore', '1');
+    var S3 = ':not(#rudex-studio-host):not(#rudex-studio-host *):not(#agy-never-match)';
+    var CHAT_ROOT = ':is([data-testid="agent-response"], [data-markdown-root], [data-testid="planner-response-text"], [data-testid="user-message-content"])';
+    var CHAT_PROSE = ':is([data-testid="agent-response"], [data-markdown-root], [data-testid="planner-response-text"], [data-testid="user-message-content"], [data-testid="conversation-view"], [data-testid="chat-container"], [data-testid="autoscroll-viewport"], main) :is(p, li, blockquote, td, th, dd, dt)';
+    var NO_COMP = ':not([data-testid="composer"] *):not([data-rudex-theme-composer="1"] *):not(aside *):not([data-testid="sidebar"] *):not(header *)';
+    var NO_PRE = ':not(pre):not(pre *):not([class*="code-block"] *):not([data-testid*="code-block"] *)';
+    var BLUE_CLS = ':where([class~="text-blue-300"], [class~="text-blue-400"], [class~="text-blue-500"], [class~="text-blue-600"], [class~="dark:text-blue-300"], [class~="dark:text-blue-400"], [class~="dark:text-blue-500"], [class~="text-sky-300"], [class~="text-sky-400"], [class~="text-sky-500"], [class~="dark:text-sky-400"], [class~="text-indigo-300"], [class~="text-indigo-400"], [class~="text-indigo-500"], [class~="dark:text-indigo-400"], [class~="text-cyan-300"], [class~="text-cyan-400"], [class~="text-cyan-500"], [class~="dark:text-cyan-400"], [class~="text-primary"], [class~="dark:text-primary"], [class~="text-link"], [class~="dark:text-link"])';
+    var NO_SEMANTIC_SVG = ':not([class*="text-green-"]):not([class*="text-emerald-"]):not([class*="text-teal-"]):not([class*="text-red-"]):not([class*="text-rose-"]):not([class*="text-yellow-"]):not([class*="text-amber-"]):not([class*="text-purple-"]):not([class*="text-violet-"]):not([class*="text-pink-"])';
+    var INLINE_BTN_EXCLUDE = ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"]):not([data-slot="button"]):not([data-slot="card"] *):not([role="toolbar"] *):not([role="menu"] *):not([role="tablist"] *):not([aria-label*="copy" i]):not([aria-label*="копир" i]):not([data-testid*="copy" i])';
+    var TINT_BG_CLS = ':where([class~="bg-blue-500/10"], [class~="bg-blue-500/15"], [class~="bg-blue-500/20"], [class~="bg-sky-500/10"], [class~="bg-sky-500/15"], [class~="bg-indigo-500/15"], [class~="bg-primary/10"], [class~="bg-primary/15"], [class~="bg-primary/20"])';
+    var TINT_BORDER_CLS = ':where([class~="border-blue-500/30"], [class~="border-blue-500/40"], [class~="border-blue-500/50"], [class~="border-primary/30"], [class~="border-primary/40"], [class~="border-primary/50"])';
+    style.textContent = [
+      '/* Keep New Chat greeting & Antigravity icon crisp in the foreground above background winter canvas */',
+      '[data-testid="home-greeting"], [data-rudex-greeting="1"] {',
+      '  position: relative !important;',
+      '  z-index: 6 !important;',
+      '}',
+      '[data-testid="home-greeting"] > svg {',
+      '  filter: drop-shadow(0 0 16px rgba(176, 226, 255, 0.24));',
+      '}',
+      '/* Prevent Rudex sidebar color drop/flicker when user expands sidebar wider than 380px */',
+      '[data-agy-sidebar-lock="1"] {',
+      '  background-color: var(--agy-locked-sidebar-bg) !important;',
+      '  background-image: none !important;',
+      '}',
+      '[data-agy-sidebar-lock="1"] :where(div, section, ul, ol, header, nav):where([class~="bg-black"], [class~="dark:bg-black"], [class~="bg-zinc-950"], [class~="dark:bg-zinc-950"], [class~="bg-neutral-950"], [class~="dark:bg-neutral-950"], [class~="bg-background"], [class~="dark:bg-background"]):not(#rudex-studio-host *):not([role="button"]):not([role="listitem"]):not([role="treeitem"]):not([aria-current]):not([data-active="true"]):not([data-selected="true"]):not(pre):not(code) {',
+      '  background-color: transparent !important;',
+      '  background-image: none !important;',
+      '}',
+      '/* Telegram-style compact muted double-check receipt ("✓✓ учтено") for Rudex live edits (zero DOM conflict) */',
+      'html body [data-live-id] .rx-cb-meta .rx-cb-done' + S3 + ',',
+      'html body .rx-cb-meta .rx-cb-done' + S3 + ' {',
+      '  display: inline-flex !important;',
+      '  flex-direction: row !important;',
+      '  align-items: center !important;',
+      '  gap: 3px !important;',
+      '  white-space: nowrap !important;',
+      '  font-size: 10.5px !important;',
+      '  font-weight: 400 !important;',
+      '  line-height: 1.2 !important;',
+      '  letter-spacing: 0.01em !important;',
+      '  color: rgba(164, 168, 176, 0.78) !important;',
+      '}',
+      'html[data-agy-winter-light="1"] body [data-live-id] .rx-cb-meta .rx-cb-done' + S3 + ',',
+      'html[data-agy-winter-light="1"] body .rx-cb-meta .rx-cb-done' + S3 + ' {',
+      '  color: rgba(96, 100, 110, 0.80) !important;',
+      '}',
+      'html body [data-live-id] .rx-cb-meta .rx-cb-done' + S3 + ' > svg,',
+      'html body [data-live-id] .rx-cb-meta .rx-cb-done' + S3 + ' > span,',
+      'html body .rx-cb-meta .rx-cb-done' + S3 + ' > svg,',
+      'html body .rx-cb-meta .rx-cb-done' + S3 + ' > span {',
+      '  display: none !important;',
+      '}',
+      'html body [data-live-id] .rx-cb-meta .rx-cb-done' + S3 + '::before,',
+      'html body .rx-cb-meta .rx-cb-done' + S3 + '::before {',
+      '  content: "" !important;',
+      '  display: inline-block !important;',
+      '  width: 14px !important;',
+      '  height: 11px !important;',
+      '  flex: 0 0 auto !important;',
+      '  background-color: currentColor !important;',
+      '  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 18 12\' fill=\'none\'%3E%3Cpath d=\'M1.5 6.4L4.8 9.7L11.5 2.3\' stroke=\'black\' stroke-width=\'1.55\' stroke-linecap=\'round\' stroke-linejoin=\'round\'/%3E%3Cpath d=\'M7.6 8.3L9.0 9.7L15.7 2.3\' stroke=\'black\' stroke-width=\'1.55\' stroke-linecap=\'round\' stroke-linejoin=\'round\'/%3E%3C/svg%3E") center / contain no-repeat !important;',
+      '  mask: url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 18 12\' fill=\'none\'%3E%3Cpath d=\'M1.5 6.4L4.8 9.7L11.5 2.3\' stroke=\'black\' stroke-width=\'1.55\' stroke-linecap=\'round\' stroke-linejoin=\'round\'/%3E%3Cpath d=\'M7.6 8.3L9.0 9.7L15.7 2.3\' stroke=\'black\' stroke-width=\'1.55\' stroke-linecap=\'round\' stroke-linejoin=\'round\'/%3E%3C/svg%3E") center / contain no-repeat !important;',
+      '}',
+      'html body [data-live-id] .rx-cb-meta .rx-cb-done' + S3 + '::after,',
+      'html body .rx-cb-meta .rx-cb-done' + S3 + '::after {',
+      '  content: "учтено" !important;',
+      '  display: inline !important;',
+      '}',
+      '/* Dedicated warm soft-orange highlights for inline code, chat links & file chips (specificity (3,x,y) beats Rudex (2,0,0), independent of grey theme accent) */',
+      'html body ' + CHAT_ROOT + S3 + ' {',
+      '  --link: #ecaa78 !important;',
+      '  --color-link: #ecaa78 !important;',
+      '  --link-foreground: #ecaa78 !important;',
+      '}',
+      'html body ' + CHAT_PROSE + NO_COMP + S3 + ' {',
+      '  --link: #ecaa78 !important;',
+      '  --color-link: #ecaa78 !important;',
+      '  --link-foreground: #ecaa78 !important;',
+      '  --primary: #ecaa78 !important;',
+      '  --color-primary: #ecaa78 !important;',
+      '  --accent-primary: #ecaa78 !important;',
+      '  --brand: #ecaa78 !important;',
+      '}',
+      'html[data-agy-winter-light="1"] body ' + CHAT_ROOT + S3 + ' {',
+      '  --link: #bf5d20 !important;',
+      '  --color-link: #bf5d20 !important;',
+      '  --link-foreground: #bf5d20 !important;',
+      '}',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + S3 + ' {',
+      '  --link: #bf5d20 !important;',
+      '  --color-link: #bf5d20 !important;',
+      '  --link-foreground: #bf5d20 !important;',
+      '  --primary: #bf5d20 !important;',
+      '  --color-primary: #bf5d20 !important;',
+      '  --accent-primary: #bf5d20 !important;',
+      '  --brand: #bf5d20 !important;',
+      '}',
+      'html body ' + CHAT_ROOT + ' code:not(pre code)' + S3 + ',',
+      'html body ' + CHAT_PROSE + NO_COMP + ' code:not(pre code)' + S3 + ',',
+      'html body ' + CHAT_ROOT + ' kbd' + S3 + ',',
+      'html body ' + CHAT_PROSE + NO_COMP + ' kbd' + S3 + ' {',
+      '  color: #eba674 !important;',
+      '  background-color: rgba(235, 154, 94, 0.12) !important;',
+      '  border: 1px solid rgba(235, 154, 94, 0.24) !important;',
+      '}',
+      'html[data-agy-winter-light="1"] body ' + CHAT_ROOT + ' code:not(pre code)' + S3 + ',',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' code:not(pre code)' + S3 + ',',
+      'html[data-agy-winter-light="1"] body ' + CHAT_ROOT + ' kbd' + S3 + ',',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' kbd' + S3 + ' {',
+      '  color: #b85a20 !important;',
+      '  background-color: rgba(214, 114, 48, 0.10) !important;',
+      '  border: 1px solid rgba(214, 114, 48, 0.24) !important;',
+      '}',
+      'html body ' + CHAT_ROOT + ' blockquote' + S3 + ' {',
+      '  border-left-color: rgba(235, 154, 94, 0.52) !important;',
+      '}',
+      'html[data-agy-winter-light="1"] body ' + CHAT_ROOT + ' blockquote' + S3 + ' {',
+      '  border-left-color: rgba(191, 93, 32, 0.48) !important;',
+      '}',
+      'html body ' + CHAT_ROOT + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ',',
+      'html body ' + CHAT_PROSE + NO_COMP + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ',',
+      'html body ' + CHAT_ROOT + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ' span,',
+      'html body ' + CHAT_PROSE + NO_COMP + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ' span,',
+      'html body ' + CHAT_ROOT + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ' svg' + NO_SEMANTIC_SVG + ',',
+      'html body ' + CHAT_PROSE + NO_COMP + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ' svg' + NO_SEMANTIC_SVG + ',',
+      'html body ' + CHAT_PROSE + NO_COMP + ' :is(span[role="button"], button)' + NO_PRE + INLINE_BTN_EXCLUDE + S3 + ',',
+      'html body ' + CHAT_PROSE + NO_COMP + ' :is(span[role="button"], button)' + NO_PRE + INLINE_BTN_EXCLUDE + S3 + ' span,',
+      'html body ' + CHAT_PROSE + NO_COMP + ' :is(span[role="button"], button)' + NO_PRE + INLINE_BTN_EXCLUDE + S3 + ' svg' + NO_SEMANTIC_SVG + ',',
+      'html body ' + CHAT_ROOT + ' :where(a, span, button, svg)' + BLUE_CLS + NO_PRE + S3 + ',',
+      'html body ' + CHAT_PROSE + NO_COMP + ' :where(a, span, button, svg)' + BLUE_CLS + NO_PRE + S3 + ' {',
+      '  color: #ecaa78 !important;',
+      '  text-decoration-color: rgba(236, 170, 120, 0.44) !important;',
+      '}',
+      'html body ' + CHAT_ROOT + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ':hover,',
+      'html body ' + CHAT_ROOT + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ':hover span,',
+      'html body ' + CHAT_PROSE + NO_COMP + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ':hover,',
+      'html body ' + CHAT_PROSE + NO_COMP + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ':hover span,',
+      'html body ' + CHAT_PROSE + NO_COMP + ' :is(span[role="button"], button)' + NO_PRE + INLINE_BTN_EXCLUDE + S3 + ':hover,',
+      'html body ' + CHAT_PROSE + NO_COMP + ' :is(span[role="button"], button)' + NO_PRE + INLINE_BTN_EXCLUDE + S3 + ':hover span,',
+      'html body ' + CHAT_ROOT + ' :where(a, span, button)' + BLUE_CLS + NO_PRE + S3 + ':hover {',
+      '  color: #f6c29a !important;',
+      '  text-decoration-color: rgba(246, 194, 154, 0.72) !important;',
+      '}',
+      'html body ' + CHAT_ROOT + ' :where(a, span, button, div)' + TINT_BG_CLS + NO_PRE + S3 + ',',
+      'html body ' + CHAT_PROSE + NO_COMP + ' :where(a, span, button, div)' + TINT_BG_CLS + NO_PRE + S3 + ' {',
+      '  background-color: rgba(235, 154, 94, 0.13) !important;',
+      '}',
+      'html body ' + CHAT_ROOT + ' :where(a, span, button, div)' + TINT_BORDER_CLS + NO_PRE + S3 + ',',
+      'html body ' + CHAT_PROSE + NO_COMP + ' :where(a, span, button, div)' + TINT_BORDER_CLS + NO_PRE + S3 + ' {',
+      '  border-color: rgba(235, 154, 94, 0.28) !important;',
+      '}',
+      'html[data-agy-winter-light="1"] body ' + CHAT_ROOT + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ',',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ',',
+      'html[data-agy-winter-light="1"] body ' + CHAT_ROOT + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ' span,',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ' span,',
+      'html[data-agy-winter-light="1"] body ' + CHAT_ROOT + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ' svg' + NO_SEMANTIC_SVG + ',',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ' svg' + NO_SEMANTIC_SVG + ',',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' :is(span[role="button"], button)' + NO_PRE + INLINE_BTN_EXCLUDE + S3 + ',',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' :is(span[role="button"], button)' + NO_PRE + INLINE_BTN_EXCLUDE + S3 + ' span,',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' :is(span[role="button"], button)' + NO_PRE + INLINE_BTN_EXCLUDE + S3 + ' svg' + NO_SEMANTIC_SVG + ',',
+      'html[data-agy-winter-light="1"] body ' + CHAT_ROOT + ' :where(a, span, button, svg)' + BLUE_CLS + NO_PRE + S3 + ',',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' :where(a, span, button, svg)' + BLUE_CLS + NO_PRE + S3 + ' {',
+      '  color: #bf5d20 !important;',
+      '  text-decoration-color: rgba(191, 93, 32, 0.42) !important;',
+      '}',
+      'html[data-agy-winter-light="1"] body ' + CHAT_ROOT + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ':hover,',
+      'html[data-agy-winter-light="1"] body ' + CHAT_ROOT + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ':hover span,',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ':hover,',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' a' + NO_PRE + ':not([class~="bg-primary"]):not([class~="bg-secondary"]):not([class~="bg-muted"])' + S3 + ':hover span,',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' :is(span[role="button"], button)' + NO_PRE + INLINE_BTN_EXCLUDE + S3 + ':hover,',
+      'html[data-agy-winter-light="1"] body ' + CHAT_PROSE + NO_COMP + ' :is(span[role="button"], button)' + NO_PRE + INLINE_BTN_EXCLUDE + S3 + ':hover span,',
+      'html[data-agy-winter-light="1"] body ' + CHAT_ROOT + ' :where(a, span, button)' + BLUE_CLS + NO_PRE + S3 + ':hover {',
+      '  color: #9e4414 !important;',
+      '  text-decoration-color: rgba(158, 68, 20, 0.72) !important;',
+      '}',
+    ].join('\n');
+    (document.head || document.body).appendChild(style);
+  }
+
+  function ensureElements() {
+    if (!document.body) return;
+    ensureUiStyle();
+
+    if (!glyphAtlasDark) {
+      glyphAtlasDark = createGlyphAtlas(false);
+      glyphAtlasLight = createGlyphAtlas(true);
+      snowAtlasDark = createSnowAtlas(false);
+      snowAtlasLight = createSnowAtlas(true);
+      bulbAtlasDark = createBulbAtlas(false);
+      bulbAtlasLight = createBulbAtlas(true);
+    }
+
+    if (!hostEl || !document.body.contains(hostEl)) {
+      hostEl = document.createElement('div');
+      hostEl.id = HOST_ID;
+      hostEl.setAttribute('data-rudex-ignore', '1');
+      hostEl.setAttribute('aria-hidden', 'true');
+      hostEl.style.cssText = [
+        'position:fixed',
+        'left:0',
+        'top:0',
+        'width:100%',
+        'height:100%',
+        'pointer-events:none',
+        'z-index:4',
+        'overflow:hidden',
+        'opacity:0',
+        'transition:opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)',
+        'mix-blend-mode:screen',
+      ].join(';');
+
+      canvas = document.createElement('canvas');
+      canvas.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;';
+      hostEl.appendChild(canvas);
+      document.body.appendChild(hostEl);
+
+      ctx = canvas.getContext('2d', { alpha: true });
+      bloomCanvas = document.createElement('canvas');
+      bloomCtx = bloomCanvas.getContext('2d', { alpha: true });
+      initialized = false;
+    }
+
+    if (!garlandHostEl || !document.body.contains(garlandHostEl)) {
+      garlandHostEl = document.createElement('div');
+      garlandHostEl.id = GARLAND_ID;
+      garlandHostEl.setAttribute('data-rudex-ignore', '1');
+      garlandHostEl.setAttribute('aria-hidden', 'true');
+      garlandHostEl.style.cssText = [
+        'position:fixed',
+        'left:0',
+        'top:0',
+        'width:100%',
+        `height:${GARLAND_HEIGHT}px`,
+        'pointer-events:none',
+        'z-index:32',
+        'overflow:hidden',
+        'opacity:0',
+        'transition:opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)',
+      ].join(';');
+
+      garlandCanvas = document.createElement('canvas');
+      garlandCanvas.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;';
+      garlandHostEl.appendChild(garlandCanvas);
+      document.body.appendChild(garlandHostEl);
+
+      garlandCtx = garlandCanvas.getContext('2d', { alpha: true });
+    }
+
+    if (!IS_MAC && (!headerSeamEl || !document.body.contains(headerSeamEl))) {
+      headerSeamEl = document.createElement('div');
+      headerSeamEl.id = HEADER_SEAM_ID;
+      headerSeamEl.setAttribute('data-rudex-ignore', '1');
+      headerSeamEl.setAttribute('aria-hidden', 'true');
+      headerSeamEl.style.cssText = [
+        'position:fixed',
+        'top:0',
+        'right:0',
+        'left:auto',
+        'width:0',
+        'height:0',
+        'pointer-events:none',
+        'z-index:3',
+        'display:none',
+      ].join(';');
+      document.body.appendChild(headerSeamEl);
+    }
+  }
+
+  function parseOpaqueBg(el) {
+    if (!el || el.nodeType !== 1) return '';
+    try {
+      const bg = window.getComputedStyle(el).backgroundColor || '';
+      const m = /rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?/.exec(bg);
+      if (!m) return '';
+      if (m[4] !== undefined && parseFloat(m[4]) < 0.72) return '';
+      return bg;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function isOwnOverlayNode(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const id = el.id || '';
+    if (id === HOST_ID || id === GARLAND_ID || id === HEADER_SEAM_ID || id === 'rudex-studio-host') return true;
+    try {
+      if (el.closest && el.closest('#' + HOST_ID + ', #' + GARLAND_ID + ', #' + HEADER_SEAM_ID + ', #rudex-studio-host')) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  function syncHeaderSeamBridge() {
+    if (IS_MAC || !headerSeamEl || window.__AGY_NEWCHAT_BG_PREVIEW__) return;
+    try {
+      const vw = window.innerWidth || 1280;
+
+      // 1) Measure exact top-bar height from the main pane right below the titlebar
+      let barH = 0;
+      const belowCandidates = document.querySelectorAll('[data-testid="conversation-view"], [data-testid="autoscroll-viewport"], [data-testid="aux-pane-split"], main');
+      for (let i = 0; i < belowCandidates.length; i++) {
+        const el = belowCandidates[i];
+        if (!el || isInsideProtectedUi(el) || !isElementVisible(el)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.top >= 26 && r.top <= 68 && r.width >= 300) {
+          barH = Math.floor(r.top);
+          break;
+        }
+      }
+      if (!barH) barH = 40;
+
+      // 2) Detect if HTML custom close/window buttons exist at extreme top-right edge (Insiders only)
+      const btns = document.querySelectorAll('button, [role="button"]');
+      let hasHtmlCloseBtn = false;
+      let htmlWinCtrlMinLeft = vw;
+      for (let i = 0; i < btns.length; i++) {
+        const b = btns[i];
+        if (!b || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
+        const br = b.getBoundingClientRect();
+        if (br.top <= 8 && br.bottom <= barH + 8 && br.right >= vw - 8 && br.width >= 24 && br.width <= 70) {
+          hasHtmlCloseBtn = true;
+        }
+      }
+      if (hasHtmlCloseBtn) {
+        for (let i = 0; i < btns.length; i++) {
+          const b = btns[i];
+          if (!b || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
+          const br = b.getBoundingClientRect();
+          if (br.top <= 8 && br.bottom <= barH + 8 && br.right >= vw - 155 && br.left >= vw - 165) {
+            if (br.left < htmlWinCtrlMinLeft) htmlWinCtrlMinLeft = br.left;
+          }
+        }
+      }
+
+      // 3) Find the true rightmost action button in the top bar (e.g. side-panel icon [|] or menu [⋮]) — DPI-independent!
+      // Native Windows titleBarOverlay sits outside the DOM (width ~138px / DPR = 69..138 CSS px), so <= vw - 60 always catches it.
+      const maxActionRight = hasHtmlCloseBtn ? (htmlWinCtrlMinLeft - 2) : (vw - 60);
+      let rightmostBtnRect = null;
+      let rightmostBtnEl = null;
+      for (let i = 0; i < btns.length; i++) {
+        const b = btns[i];
+        if (!b || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
+        const br = b.getBoundingClientRect();
+        if (br.top >= -2 && br.bottom <= barH + 14 && br.right <= maxActionRight && br.right >= vw - 320 && br.width <= 120) {
+          if (!rightmostBtnRect || br.right > rightmostBtnRect.right) {
+            rightmostBtnRect = br;
+            rightmostBtnEl = b;
+          }
+        }
+      }
+
+      if (!rightmostBtnRect || !rightmostBtnEl) {
+        headerSeamEl.style.display = 'none';
+        return;
+      }
+
+      // 3b) Refine exact top-bar height from the rightmost button's header/toolbar ancestor (eliminates 4px step on New Chat!)
+      let curHdr = rightmostBtnEl.parentElement;
+      for (let depth = 0; curHdr && depth < 8 && curHdr !== document.body; depth++, curHdr = curHdr.parentElement) {
+        const hr = curHdr.getBoundingClientRect();
+        if (hr.top <= 4 && hr.height >= 30 && hr.height <= 64 && hr.width >= 240) {
+          let bBottom = 0;
+          try { bBottom = parseFloat(window.getComputedStyle(curHdr).borderBottomWidth) || 0; } catch (_) {}
+          barH = Math.max(barH, Math.round(hr.bottom - (bBottom >= 1 ? 1 : 0)));
+          break;
+        }
+      }
+
+      // 4) Sample true top-bar background color from empty titlebar center (NEVER inside a button/hover circle!)
+      let barBg = '';
+      if (typeof document.elementsFromPoint === 'function') {
+        const samplePoints = [
+          [Math.round(vw * 0.56), clamp(Math.round(barH * 0.5), 6, 44)],
+          [Math.round(vw * 0.68), clamp(Math.round(barH * 0.5), 6, 44)],
+          [Math.max(40, Math.round(rightmostBtnRect.left - 96)), clamp(Math.round(barH * 0.5), 6, 44)],
+        ];
+        for (let p = 0; p < samplePoints.length && !barBg; p++) {
+          const stack = document.elementsFromPoint(samplePoints[p][0], samplePoints[p][1]);
+          for (let i = 0; i < stack.length; i++) {
+            const el = stack[i];
+            if (!el || isOwnOverlayNode(el) || isInsideProtectedUi(el)) continue;
+            if (el.closest && el.closest('button, [role="button"], a')) continue;
+            const bg = parseOpaqueBg(el);
+            if (bg) {
+              barBg = bg;
+              break;
+            }
+          }
+        }
+      }
+      if (!barBg) {
+        const mainRef = document.querySelector('[data-testid="conversation-view"], main') || document.body;
+        barBg = parseOpaqueBg(mainRef) || (isLightMode ? '#f5f4f0' : '#191919');
+      }
+
+      // 5) Cover ONLY the narrow vertical strip strictly to the right of [|] (never overlaps [|] or [=]!)
+      const bridgeLeft = Math.ceil(rightmostBtnRect.right);
+      const bridgeRight = hasHtmlCloseBtn ? Math.floor(htmlWinCtrlMinLeft) : vw;
+      const bridgeW = bridgeRight - bridgeLeft;
+
+      if (bridgeW >= 2 && bridgeW <= 220 && bridgeLeft >= vw - 220) {
+        headerSeamEl.style.display = 'block';
+        headerSeamEl.style.left = bridgeLeft + 'px';
+        headerSeamEl.style.width = bridgeW + 'px';
+        headerSeamEl.style.height = barH + 'px';
+        headerSeamEl.style.backgroundColor = barBg;
+      } else {
+        headerSeamEl.style.display = 'none';
+      }
+    } catch (_) {}
+  }
+
+  function syncCanvasSizes(fullRect, nextStageRect) {
+    if (!hostEl || !canvas || !garlandCanvas) return;
+    const w = Math.max(320, Math.round(fullRect.width));
+    const h = Math.max(240, Math.round(fullRect.height));
+
+    hostEl.style.mixBlendMode = isLightMode ? 'normal' : 'screen';
+
+    const prevStageW = stageRect.width || nextStageRect.width;
+    const prevStageH = stageRect.height || nextStageRect.height;
+    stageRect = nextStageRect;
+
+    if (!initialized || w !== winW || h !== winH) {
+      const prevW = winW || w;
+      const prevH = winH || h;
+      winW = w;
+      winH = h;
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+      canvas.width = Math.round(winW * dpr);
+      canvas.height = Math.round(winH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      garlandCanvas.width = Math.round(winW * dpr);
+      garlandCanvas.height = Math.round(GARLAND_HEIGHT * dpr);
+      garlandCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      bloomCanvas.width = Math.max(120, Math.round(winW * 0.20));
+      bloomCanvas.height = Math.max(90, Math.round(winH * 0.20));
+
+      rebuildGarlandLayout(winW);
+
+      if (!initialized || ambientFlakes.length === 0) {
+        initAmbientFlakes(winW, winH);
+        initNewChatStageParticles(stageRect);
+      } else {
+        const sx = winW / prevW;
+        const sy = winH / prevH;
+        for (let i = 0; i < ambientFlakes.length; i++) {
+          ambientFlakes[i].x *= sx;
+          ambientFlakes[i].y *= sy;
+        }
+        const ssx = stageRect.width / prevStageW;
+        const ssy = stageRect.height / prevStageH;
+        for (let i = 0; i < newChatFlakes.length; i++) {
+          newChatFlakes[i].x *= ssx;
+          newChatFlakes[i].y *= ssy;
+        }
+        for (let i = 0; i < codeParticles.length; i++) {
+          codeParticles[i].x *= ssx;
+          codeParticles[i].y *= ssy;
+          codeParticles[i].hx *= ssx;
+          codeParticles[i].hy *= ssy;
+        }
+      }
+      initialized = true;
+    } else if (Math.abs(stageRect.width - prevStageW) > 6 || Math.abs(stageRect.height - prevStageH) > 6) {
+      const ssx = stageRect.width / prevStageW;
+      const ssy = stageRect.height / prevStageH;
+      for (let i = 0; i < newChatFlakes.length; i++) {
+        newChatFlakes[i].x *= ssx;
+        newChatFlakes[i].y *= ssy;
+      }
+      for (let i = 0; i < codeParticles.length; i++) {
+        codeParticles[i].x *= ssx;
+        codeParticles[i].y *= ssy;
+        codeParticles[i].hx *= ssx;
+        codeParticles[i].hy *= ssy;
+      }
+    }
+  }
+
+  // --- Tactile Click Frost-Crystal & Champagne Starlight Burst (New Chat) ---
+  function triggerWinterClickBurst(clientX, clientY) {
+    const lx = clientX - stageRect.left;
+    const ly = clientY - stageRect.top;
+    const radius = 210;
     const radius2 = radius * radius;
 
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
+    for (let i = 0; i < codeParticles.length; i++) {
+      const p = codeParticles[i];
       const dx = p.x - lx;
       const dy = p.y - ly;
       const d2 = dx * dx + dy * dy;
       if (d2 >= radius2) continue;
-
       const dist = Math.sqrt(d2) + 0.001;
-      const falloff = 1 - dist / radius;
-      const ease = falloff * falloff;
-
-      // Crisp elastic outward bounce impulse with subtle tangential organic scatter
-      const angle = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.42;
-      const kick = (145 + Math.random() * 195) * ease * (0.75 + p.depth * 0.45);
+      const ease = (1 - dist / radius) * (1 - dist / radius);
+      const angle = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.45;
+      const kick = (140 + Math.random() * 185) * ease * (0.75 + p.depth * 0.4);
       p.vx += Math.cos(angle) * kick;
-      p.vy += Math.sin(angle) * kick - 22 * ease;
-      p.energy = Math.min(1.0, p.energy + 0.42 + ease * 0.85);
-
-      // Mutate symbol cleanly on strong bounce
-      if (ease > 0.14) {
-        p.glyphIdx = (p.glyphIdx + 1 + Math.floor(Math.random() * 6)) % MICRO_GLYPHS.length;
+      p.vy += Math.sin(angle) * kick - 18 * ease;
+      p.energy = Math.min(1.0, p.energy + 0.45 + ease * 0.85);
+      if (ease > 0.16) {
+        p.glyphIdx = (p.glyphIdx + 1 + Math.floor(Math.random() * 5)) % MICRO_GLYPHS.length;
       }
     }
 
-    // Pop 20 tiny crisp micro-code sparks right at the click point that bounce & gently drift away
-    for (let k = 0; k < 20; k++) {
-      const ang = (k / 20) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
-      const spd = 65 + Math.random() * 185;
-      microSparks.push({
-        x: lx + (Math.random() - 0.5) * 6,
-        y: ly + (Math.random() - 0.5) * 6,
+    for (let i = 0; i < newChatFlakes.length; i++) {
+      const f = newChatFlakes[i];
+      const dx = f.x - lx;
+      const dy = f.y - ly;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= radius2) continue;
+      const dist = Math.sqrt(d2) + 0.001;
+      const ease = (1 - dist / radius) * (1 - dist / radius);
+      const angle = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.5;
+      const kick = (120 + Math.random() * 170) * ease;
+      f.vx += Math.cos(angle) * kick;
+      f.vy += Math.sin(angle) * kick - 24 * ease;
+      f.rotSpeed += (Math.random() - 0.5) * 3.5 * ease;
+      f.energy = Math.min(1.0, f.energy + 0.65 * ease);
+    }
+
+    // Pop 22 crisp geometric frost crystals & warm champagne diamond glints
+    for (let k = 0; k < 22; k++) {
+      if (burstSparks.length > 90) burstSparks.shift();
+      const ang = (k / 22) * Math.PI * 2 + (Math.random() - 0.5) * 0.42;
+      const spd = 55 + Math.random() * 175;
+      const isGold = k % 3 === 0;
+      burstSparks.push({
+        x: clientX + (Math.random() - 0.5) * 6,
+        y: clientY + (Math.random() - 0.5) * 6,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 20,
+        vy: Math.sin(ang) * spd - 26,
         life: 0,
-        maxLife: 0.48 + Math.random() * 0.55,
-        glyphIdx: Math.floor(Math.random() * MICRO_GLYPHS.length),
-        size: 6.5 + Math.random() * 2.5,
+        maxLife: 0.62 + Math.random() * 0.65,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 4.2,
+        shape: isGold ? 4 : (k % 2 === 0 ? 3 : 2),
+        tintRow: isGold ? 1 : 0,
+        size: isGold ? (7.5 + Math.random() * 4.5) : (7.0 + Math.random() * 5.0),
       });
     }
+  }
+
+  function emitDragFrostDust(clientX, clientY, pvx, pvy) {
+    if (burstSparks.length > 90) return;
+    const isGold = Math.random() < 0.35;
+    burstSparks.push({
+      x: clientX + (Math.random() - 0.5) * 14,
+      y: clientY + (Math.random() - 0.5) * 14,
+      vx: pvx * 2.2 + (Math.random() - 0.5) * 36,
+      vy: pvy * 2.2 + 12 + Math.random() * 24,
+      life: 0,
+      maxLife: 0.45 + Math.random() * 0.45,
+      rot: Math.random() * Math.PI * 2,
+      rotSpeed: (Math.random() - 0.5) * 2.8,
+      shape: isGold ? 4 : (Math.random() < 0.5 ? 2 : 0),
+      tintRow: isGold ? 1 : 0,
+      size: 5.5 + Math.random() * 4.5,
+    });
   }
 
   function isInteractiveUiTarget(target) {
@@ -403,46 +1394,50 @@
     return false;
   }
 
-  function toLocalCoords(clientX, clientY) {
-    return {
-      x: clientX - stageRect.left,
-      y: clientY - stageRect.top,
-      inside:
-        clientX >= stageRect.left &&
-        clientX <= stageRect.left + stageRect.width &&
-        clientY >= stageRect.top &&
-        clientY <= stageRect.top + stageRect.height,
-    };
+  function isInsideStage(clientX, clientY) {
+    return (
+      clientX >= stageRect.left &&
+      clientX <= stageRect.left + stageRect.width &&
+      clientY >= stageRect.top &&
+      clientY <= stageRect.top + stageRect.height
+    );
   }
 
   window.addEventListener('pointermove', (e) => {
-    if (!isActive || !userEnabled) return;
-    const pt = toLocalCoords(e.clientX, e.clientY);
-    if (!pt.inside) {
-      pointer.active = false;
-      return;
-    }
+    if (atmosphereMode === 'off') return;
+    const nx = e.clientX;
+    const ny = e.clientY;
     if (pointer.active) {
-      pointer.vx = lerp(pointer.vx, pt.x - pointer.x, 0.38);
-      pointer.vy = lerp(pointer.vy, pt.y - pointer.y, 0.38);
+      pointer.vx = lerp(pointer.vx, nx - pointer.x, 0.38);
+      pointer.vy = lerp(pointer.vy, ny - pointer.y, 0.38);
     }
-    pointer.x = pt.x;
-    pointer.y = pt.y;
+    pointer.x = nx;
+    pointer.y = ny;
     pointer.active = true;
+
+    // Gentle snow-glitter ribbon while click-dragging on New Chat empty background
+    if (pointer.down && newChatBlend > 0.35 && atmosphereMode === 'full' && isInsideStage(nx, ny)) {
+      const spd = Math.hypot(pointer.vx, pointer.vy);
+      pointer.dragEmitAccum += spd;
+      if (pointer.dragEmitAccum > 18) {
+        pointer.dragEmitAccum = 0;
+        emitDragFrostDust(nx, ny, pointer.vx, pointer.vy);
+      }
+    }
   }, { passive: true });
 
   window.addEventListener('pointerdown', (e) => {
-    if (!isActive || !userEnabled || e.button !== 0) return;
+    if (atmosphereMode !== 'full' || e.button !== 0) return;
     if (isInteractiveUiTarget(e.target)) return;
-    const pt = toLocalCoords(e.clientX, e.clientY);
-    if (!pt.inside) return;
-
-    pointer.x = pt.x;
-    pointer.y = pt.y;
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
     pointer.active = true;
     pointer.down = true;
+    pointer.dragEmitAccum = 0;
 
-    triggerClickBounce(pt.x, pt.y);
+    if (newChatBlend > 0.25 && isInsideStage(e.clientX, e.clientY)) {
+      triggerWinterClickBurst(e.clientX, e.clientY);
+    }
   }, { passive: true });
 
   window.addEventListener('pointerup', () => {
@@ -454,216 +1449,623 @@
     pointer.down = false;
   });
 
-  // --- Physics Simulation & Crisp Micro-Symbol Renderer ---
+  // Zero-clutter toggle hotkey: Ctrl+Alt+Shift+N (cycles Full Winter -> Garland Only -> Off)
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey && (e.code === 'KeyN' || (e.key && e.key.toLowerCase() === 'n'))) {
+      e.preventDefault();
+      atmosphereMode = atmosphereMode === 'full' ? 'garland' : (atmosphereMode === 'garland' ? 'off' : 'full');
+      saveAtmosphereMode(atmosphereMode);
+      refreshState();
+    }
+  });
+
+  // --- Physics Simulation ---
   let lastFrameAt = 0;
   let simTime = 0;
 
   function stepFrame(dt) {
     simTime += dt;
-    const damping = Math.pow(0.915, dt * 60);
-    const energyDecay = Math.pow(0.94, dt * 60);
-    const cursorRadius = pointer.down ? 135 : 95;
-    const cursorRadius2 = cursorRadius * cursorRadius;
 
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
+    // Smooth crossfade between Always-On Ambient (0) and Enhanced New Chat (1)
+    const targetBlend = (targetNewChat && atmosphereMode === 'full') ? 1 : 0;
+    newChatBlend += (targetBlend - newChatBlend) * clamp(dt * 4.4, 0, 1);
+    if (Math.abs(targetBlend - newChatBlend) < 0.004) newChatBlend = targetBlend;
 
-      // Natural upward floating current + gentle horizontal fluid sway
-      p.hy -= p.driftSpeed * dt;
-      if (p.hy < -18) {
-        p.hy = viewH + 18;
-        p.y = p.hy;
-        p.vy *= 0.2;
-        if (p.isCloud) {
-          const ang = hash1(i * 3.1 + simTime) * Math.PI * 2;
-          const rad = Math.pow(hash1(i * 7.3 + simTime), 0.65);
-          p.hx = viewW * (0.5 + Math.cos(ang) * rad * 0.27);
-          p.x = p.hx;
+    const windGlobal = Math.sin(simTime * 0.24) * 10 + Math.cos(simTime * 0.61) * 4;
+    const damp = Math.pow(0.92, dt * 60);
+
+    // 1) Update Garland catenary sway & hover glow
+    const nearTop = pointer.active && pointer.y < 76;
+    for (let s = 0; s < garlandSpans.length; s++) {
+      const sp = garlandSpans[s];
+      let targetForce = Math.sin(simTime * 0.72 + sp.phase) * 0.55;
+      if (nearTop && pointer.x >= sp.x0 - 30 && pointer.x <= sp.x1 + 30) {
+        const proximity = 1 - clamp(pointer.y / 76, 0, 1);
+        targetForce += clamp(pointer.vx * 0.14, -4.5, 4.5) * proximity + 2.2 * proximity;
+      }
+      sp.swayVel += (targetForce - sp.swayOffset) * 14 * dt;
+      sp.swayVel *= Math.pow(0.88, dt * 60);
+      sp.swayOffset = clamp(sp.swayOffset + sp.swayVel * dt, -4.2, 5.2);
+    }
+
+    for (let i = 0; i < garlandBulbs.length; i++) {
+      const b = garlandBulbs[i];
+      let boostTarget = 0;
+      if (nearTop) {
+        const dx = pointer.x - b.bx;
+        const dy = pointer.y - b.by;
+        const d = Math.hypot(dx, dy);
+        if (d < 88) boostTarget = (1 - d / 88);
+      }
+      b.hoverBoost += (boostTarget - b.hoverBoost) * clamp(dt * 8, 0, 1);
+    }
+
+    // 2) Update Always-On Ambient Snow (full viewport)
+    if (atmosphereMode === 'full') {
+      const ambCursorR = 76;
+      const ambCursorR2 = ambCursorR * ambCursorR;
+      for (let i = 0; i < ambientFlakes.length; i++) {
+        const f = ambientFlakes[i];
+        const breezeX = f.driftBase + windGlobal * (0.4 + f.depth * 0.45) + Math.sin(simTime * f.swayFreq + f.phase) * f.swayAmp * 0.6;
+        f.vx *= damp;
+        f.vy *= damp;
+
+        if (pointer.active) {
+          const dx = f.x - pointer.x;
+          const dy = f.y - pointer.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < ambCursorR2 && d2 > 0.01) {
+            const dist = Math.sqrt(d2);
+            const k = 1 - dist / ambCursorR;
+            f.vx += ((dx / dist) * 58 + pointer.vx * 1.4) * k * k * dt;
+            f.vy += ((dy / dist) * 44 + pointer.vy * 1.4) * k * k * dt;
+          }
+        }
+
+        f.x += (breezeX + f.vx) * dt;
+        f.y += (f.fallSpeed + f.vy) * dt;
+        f.rot += f.rotSpeed * dt;
+
+        if (f.y > winH + 16) {
+          f.y = -14;
+          f.x = hash1(i * 4.7 + simTime * 1.3) * winW;
+          f.vx *= 0.2;
+          f.vy *= 0.2;
+        }
+        if (f.x < -18) f.x = winW + 16;
+        else if (f.x > winW + 18) f.x = -16;
+      }
+    }
+
+    // 3) Update Enhanced Interactive New Chat Layer (only while visible / crossfading)
+    if (atmosphereMode === 'full' && newChatBlend > 0.01) {
+      const sw = stageRect.width;
+      const sh = stageRect.height;
+      const energyDecay = Math.pow(0.94, dt * 60);
+      const ptrInStage = pointer.active && isInsideStage(pointer.x, pointer.y);
+      const plx = pointer.x - stageRect.left;
+      const ply = pointer.y - stageRect.top;
+      const curR = pointer.down ? 148 : 108;
+      const curR2 = curR * curR;
+
+      // Rich New Chat snowfall + breeze swirl
+      for (let i = 0; i < newChatFlakes.length; i++) {
+        const f = newChatFlakes[i];
+        const breezeX = f.driftBase + windGlobal * (0.55 + f.depth * 0.55) + Math.sin(simTime * f.swayFreq + f.phase) * f.swayAmp * 0.65;
+        f.vx *= damp;
+        f.vy *= damp;
+        f.energy *= energyDecay;
+
+        if (ptrInStage) {
+          const dx = f.x - plx;
+          const dy = f.y - ply;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < curR2 && d2 > 0.01) {
+            const dist = Math.sqrt(d2);
+            const k = 1 - dist / curR;
+            const push = (pointer.down ? 320 : 145) * k * k * dt;
+            // Subtle tangential swirl + radial breeze
+            f.vx += ((dx / dist) * push + (-dy / dist) * push * 0.28 + pointer.vx * k * 2.6 * dt);
+            f.vy += ((dy / dist) * push + (dx / dist) * push * 0.28 + pointer.vy * k * 2.6 * dt);
+            f.energy = Math.min(1, f.energy + k * (pointer.down ? 0.22 : 0.11));
+          }
+        }
+
+        f.x += (breezeX + f.vx) * dt;
+        f.y += (f.fallSpeed + f.vy) * dt;
+        f.rot += f.rotSpeed * dt;
+
+        if (f.y > sh + 18) {
+          f.y = -16;
+          f.x = hash1(i * 6.13 + simTime * 1.7) * sw;
+          f.vx *= 0.2;
+          f.vy *= 0.2;
+        }
+        if (f.x < -20) f.x = sw + 18;
+        else if (f.x > sw + 20) f.x = -18;
+      }
+
+      // Delicate frost-code & starlight constellation particles
+      for (let i = 0; i < codeParticles.length; i++) {
+        const p = codeParticles[i];
+        p.hy -= p.driftSpeed * dt;
+        if (p.hy < -18) {
+          p.hy = sh + 18;
+          p.y = p.hy;
+          p.vy *= 0.2;
+          if (p.isCloud) {
+            const ang = hash1(i * 3.1 + simTime) * Math.PI * 2;
+            const rad = Math.pow(hash1(i * 7.3 + simTime), 0.65);
+            p.hx = sw * (0.5 + Math.cos(ang) * rad * 0.29);
+            p.x = p.hx;
+          }
+        }
+
+        const tx = p.hx + Math.sin(simTime * p.swayFreq + p.phase) * p.swayAmp;
+        const ty = p.hy;
+        p.vx += (tx - p.x) * 2.0 * dt;
+        p.vy += (ty - p.y) * 2.0 * dt;
+
+        if (ptrInStage) {
+          const dx = p.x - plx;
+          const dy = p.y - ply;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < curR2 && d2 > 0.01) {
+            const dist = Math.sqrt(d2);
+            const k = 1 - dist / curR;
+            const push = (pointer.down ? 340 : 138) * k * k * dt;
+            p.vx += (dx / dist) * push + pointer.vx * k * 2.6 * dt;
+            p.vy += (dy / dist) * push + pointer.vy * k * 2.6 * dt;
+            p.energy = Math.min(1, p.energy + k * (pointer.down ? 0.18 : 0.09));
+          }
+        }
+
+        p.vx *= damp;
+        p.vy *= damp;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.energy *= energyDecay;
+
+        if (p.energy > 0.48 && Math.random() < 0.07) {
+          p.glyphIdx = (p.glyphIdx + 1) % MICRO_GLYPHS.length;
         }
       }
+    }
 
-      const targetX = p.hx + Math.sin(simTime * p.swayFreq + p.phase) * p.swayAmp;
-      const targetY = p.hy;
-
-      // Gentle elastic spring brings bounced/displaced symbols smoothly back into the flow!
-      p.vx += (targetX - p.x) * 2.1 * dt;
-      p.vy += (targetY - p.y) * 2.1 * dt;
-
-      // Subtle fluid cursor interaction: hover parts symbols softly; hold-drag brushes them aside cleanly
-      if (pointer.active) {
-        const dx = p.x - pointer.x;
-        const dy = p.y - pointer.y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 < cursorRadius2 && d2 > 0.01) {
-          const dist = Math.sqrt(d2);
-          const k = 1 - dist / cursorRadius;
-          const push = (pointer.down ? 360 : 145) * k * k * dt;
-          p.vx += (dx / dist) * push + pointer.vx * k * 2.8 * dt;
-          p.vy += (dy / dist) * push + pointer.vy * k * 2.8 * dt;
-          p.energy = Math.min(1.0, p.energy + k * (pointer.down ? 0.18 : 0.09));
-        }
+    // 4) Update tactile click / drag frost sparks
+    for (let i = burstSparks.length - 1; i >= 0; i--) {
+      const sp = burstSparks[i];
+      sp.life += dt;
+      if (sp.life >= sp.maxLife) {
+        burstSparks.splice(i, 1);
+        continue;
       }
-
-      p.vx *= damping;
-      p.vy *= damping;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.energy *= energyDecay;
-
-      // Occasional quiet code-character shimmer
-      if (p.energy > 0.45 && Math.random() < 0.08) {
-        p.glyphIdx = (p.glyphIdx + 1) % MICRO_GLYPHS.length;
-      }
+      const spDamp = Math.pow(0.93, dt * 60);
+      sp.vx *= spDamp;
+      sp.vy = sp.vy * spDamp + 34 * dt; // Gently settle downward like snowglobe glitter
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.rot += sp.rotSpeed * dt;
     }
 
     pointer.vx *= 0.82;
     pointer.vy *= 0.82;
+  }
 
-    // Update tiny bouncing click sparks
-    for (let i = microSparks.length - 1; i >= 0; i--) {
-      const sp = microSparks[i];
-      sp.life += dt;
-      if (sp.life >= sp.maxLife) {
-        microSparks.splice(i, 1);
-        continue;
+  // --- Rendering ---
+  function renderGarland() {
+    if (!garlandCtx) return;
+    garlandCtx.clearRect(0, 0, winW, GARLAND_HEIGHT);
+    if (atmosphereMode === 'off') return;
+
+    const bulbAtlas = isLightMode ? bulbAtlasLight : bulbAtlasDark;
+    if (!bulbAtlas) return;
+
+    const leftPad = IS_MAC ? 78 : 8;
+    const rightPad = IS_MAC ? 14 : 148;
+    const usableEnd = Math.max(leftPad + 160, winW - rightPad);
+
+    // 1) Whisper-thin frosted hairline rim at y = 0.5
+    const rimGrad = garlandCtx.createLinearGradient(leftPad, 0, usableEnd, 0);
+    if (isLightMode) {
+      rimGrad.addColorStop(0, 'rgba(92, 134, 196, 0)');
+      rimGrad.addColorStop(0.12, 'rgba(92, 134, 196, 0.16)');
+      rimGrad.addColorStop(0.5, 'rgba(218, 168, 86, 0.22)');
+      rimGrad.addColorStop(0.88, 'rgba(92, 134, 196, 0.16)');
+      rimGrad.addColorStop(1, 'rgba(92, 134, 196, 0)');
+    } else {
+      rimGrad.addColorStop(0, 'rgba(186, 228, 255, 0)');
+      rimGrad.addColorStop(0.12, 'rgba(186, 228, 255, 0.14)');
+      rimGrad.addColorStop(0.5, 'rgba(255, 224, 162, 0.18)');
+      rimGrad.addColorStop(0.88, 'rgba(186, 228, 255, 0.14)');
+      rimGrad.addColorStop(1, 'rgba(186, 228, 255, 0)');
+    }
+    garlandCtx.fillStyle = rimGrad;
+    garlandCtx.fillRect(leftPad, 0, usableEnd - leftPad, 1);
+
+    // 2) Architectural hair-thin catenary micro-wire (softly faded at both ends)
+    garlandCtx.save();
+    garlandCtx.lineWidth = 0.85;
+    const wireGrad = garlandCtx.createLinearGradient(leftPad, 0, usableEnd, 0);
+    const wireCol = isLightMode ? '72, 92, 118' : '214, 228, 244';
+    const wireAlpha = isLightMode ? 0.25 : 0.21;
+    wireGrad.addColorStop(0, `rgba(${wireCol}, 0)`);
+    wireGrad.addColorStop(0.035, `rgba(${wireCol}, ${wireAlpha})`);
+    wireGrad.addColorStop(0.955, `rgba(${wireCol}, ${wireAlpha})`);
+    wireGrad.addColorStop(1, `rgba(${wireCol}, 0)`);
+    garlandCtx.strokeStyle = wireGrad;
+    garlandCtx.beginPath();
+    for (let s = 0; s < garlandSpans.length; s++) {
+      const sp = garlandSpans[s];
+      const cx = (sp.x0 + sp.x1) * 0.5 + sp.swayOffset * 1.4;
+      const cy = 0.5 + (sp.sag + sp.swayOffset * 0.35) * 2;
+      garlandCtx.moveTo(sp.x0, sp.y0);
+      garlandCtx.quadraticCurveTo(cx, cy, sp.x1, sp.y1);
+    }
+    garlandCtx.stroke();
+
+    // 3) Micro-drop stems & luminous dewdrop fairy LEDs
+    const stemCol = isLightMode ? 'rgba(78, 96, 120, 0.26)' : 'rgba(220, 232, 246, 0.24)';
+    const ncBoost = 1 + newChatBlend * 0.14;
+
+    for (let i = 0; i < garlandBulbs.length; i++) {
+      const b = garlandBulbs[i];
+      const sp = garlandSpans[b.spanIdx];
+      const u = b.u;
+      const inv = 1 - u;
+      const cx = (sp.x0 + sp.x1) * 0.5 + sp.swayOffset * 1.4;
+      const cy = 0.5 + (sp.sag + sp.swayOffset * 0.35) * 2;
+      const wx = inv * inv * sp.x0 + 2 * inv * u * cx + u * u * sp.x1;
+      const wy = inv * inv * sp.y0 + 2 * inv * u * cy + u * u * sp.y1;
+      const by = wy + 2.6;
+
+      // Smooth fade near the extreme start/end margins
+      const edgeFade = smoothstep(leftPad, leftPad + 36, wx) * smoothstep(usableEnd, usableEnd - 44, wx);
+      if (edgeFade <= 0.02) continue;
+
+      // Tiny wire drop stem
+      garlandCtx.strokeStyle = stemCol;
+      garlandCtx.globalAlpha = edgeFade;
+      garlandCtx.beginPath();
+      garlandCtx.moveTo(wx, wy);
+      garlandCtx.lineTo(wx, by - 1.2);
+      garlandCtx.stroke();
+
+      // Organic breathing shimmer + cursor touch bloom
+      const breathe = 0.58 + 0.42 * Math.sin(simTime * b.speed + b.phase);
+      const intensity = clamp((breathe * ncBoost + b.hoverBoost * 0.55) * edgeFade, 0.08, 1);
+      const drawSz = (24 + breathe * 6 + b.hoverBoost * 8) * (isLightMode ? 0.92 : 1.0);
+
+      garlandCtx.globalCompositeOperation = isLightMode ? 'source-over' : 'screen';
+      garlandCtx.globalAlpha = clamp(intensity * (isLightMode ? 0.88 : 0.96), 0.12, 1);
+      garlandCtx.drawImage(
+        bulbAtlas,
+        b.tone * BULB_TILE, 0, BULB_TILE, BULB_TILE,
+        wx - drawSz * 0.5, by - drawSz * 0.5, drawSz, drawSz
+      );
+
+      // Subtle diamond glint flare on peak shimmer or hover
+      if ((breathe > 0.88 && b.glintSeed > 0.55) || b.hoverBoost > 0.35) {
+        const gA = clamp(((breathe - 0.86) * 4.5 + b.hoverBoost * 0.65) * edgeFade, 0, 0.68);
+        const arm = 4.5 + gA * 4.0;
+        garlandCtx.strokeStyle = isLightMode
+          ? `rgba(255, 240, 200, ${gA.toFixed(3)})`
+          : `rgba(255, 250, 236, ${gA.toFixed(3)})`;
+        garlandCtx.lineWidth = 0.75;
+        garlandCtx.beginPath();
+        garlandCtx.moveTo(wx - arm, by);
+        garlandCtx.lineTo(wx + arm, by);
+        garlandCtx.moveTo(wx, by - arm * 0.75);
+        garlandCtx.lineTo(wx, by + arm * 0.75);
+        garlandCtx.stroke();
       }
-      sp.vx *= Math.pow(0.925, dt * 60);
-      sp.vy = sp.vy * Math.pow(0.925, dt * 60) - 18 * dt;
-      sp.x += sp.vx * dt;
-      sp.y += sp.vy * dt;
+
+      garlandCtx.globalCompositeOperation = 'source-over';
+    }
+
+    garlandCtx.restore();
+  }
+
+  function computeComposerMask(x, y, compPad) {
+    if (!compPad) return 1;
+    if (x <= compPad.x0 || x >= compPad.x1 || y <= compPad.y0 || y >= compPad.y1) return 1;
+    const dxEdge = Math.min(x - compPad.x0, compPad.x1 - x);
+    const dyEdge = Math.min(y - compPad.y0, compPad.y1 - y);
+    return lerp(0.45, 0.0, smoothstep(0, 26, Math.min(dxEdge, dyEdge)));
+  }
+
+  function computeGreetingMask(x, y, greetPad) {
+    if (!greetPad) return 1;
+    if (x <= greetPad.x0 || x >= greetPad.x1 || y <= greetPad.y0 || y >= greetPad.y1) return 1;
+    const nx = (x - greetPad.cx) / greetPad.rx;
+    const ny = (y - greetPad.cy) / greetPad.ry;
+    const d = Math.hypot(nx, ny);
+    // Completely clear snow & lines behind the A-icon + home greeting so they always sit cleanly in front!
+    return smoothstep(0.68, 1.08, d);
+  }
+
+  function isPointInBox(x, y, box) {
+    return Boolean(box && x > box.x0 && x < box.x1 && y > box.y0 && y < box.y1);
+  }
+
+  function computeReadingMask(x, y) {
+    if (!readingRect || newChatBlend > 0.96) return 1;
+    if (x <= readingRect.left || x >= readingRect.right || y <= readingRect.top || y >= readingRect.bottom) {
+      return 1;
+    }
+    const dxEdge = Math.min(x - readingRect.left, readingRect.right - x);
+    const dyEdge = Math.min(y - readingRect.top, readingRect.bottom - y);
+    const insideFactor = smoothstep(0, 56, Math.min(dxEdge, dyEdge));
+    // Softly dim flakes inside active reading text column so code & messages stay effortlessly readable
+    const quietMul = lerp(1.0, 0.24, insideFactor);
+    return lerp(quietMul, 1.0, newChatBlend);
+  }
+
+  function drawSnowSprite(atlas, shape, tintRow, x, y, sz, rot, alpha) {
+    if (alpha < 0.015) return;
+    ctx.globalAlpha = alpha;
+    if (shape === 2 || shape === 3) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.drawImage(
+        atlas,
+        shape * SNOW_TILE, tintRow * SNOW_TILE, SNOW_TILE, SNOW_TILE,
+        -sz * 0.5, -sz * 0.5, sz, sz
+      );
+      ctx.restore();
+    } else {
+      ctx.drawImage(
+        atlas,
+        shape * SNOW_TILE, tintRow * SNOW_TILE, SNOW_TILE, SNOW_TILE,
+        x - sz * 0.5, y - sz * 0.5, sz, sz
+      );
     }
   }
 
-  function renderFrame() {
-    ctx.clearRect(0, 0, viewW, viewH);
-    const atlas = isLightMode ? atlasLight : atlasDark;
-    if (!atlas) return;
+  function renderAtmosphere() {
+    if (!ctx) return;
+    ctx.clearRect(0, 0, winW, winH);
+    if (atmosphereMode !== 'full') return;
 
-    // Composer quiet zone so typing box stays spotless & legible
+    const snowAtlas = isLightMode ? snowAtlasLight : snowAtlasDark;
+    const glyphAtlas = isLightMode ? glyphAtlasLight : glyphAtlasDark;
+    if (!snowAtlas || !glyphAtlas) return;
+
     let compPad = null;
     if (composerRect && composerRect.width > 100) {
       compPad = {
-        x0: composerRect.left - stageRect.left - 16,
-        y0: composerRect.top - stageRect.top - 14,
-        x1: composerRect.right - stageRect.left + 16,
-        y1: composerRect.bottom - stageRect.top + 14,
+        x0: composerRect.left - 16,
+        y0: composerRect.top - 14,
+        x1: composerRect.right + 16,
+        y1: composerRect.bottom + 14,
       };
     }
 
-    // Subtle atmospheric cobalt mist behind the central floating code cloud (5th-second vibe!)
-    if (!isLightMode) {
-      const grad = ctx.createRadialGradient(
-        viewW * 0.5, viewH * 0.44, 0,
-        viewW * 0.5, viewH * 0.44, Math.min(viewW, viewH) * 0.44
-      );
-      grad.addColorStop(0, 'rgba(18, 92, 235, 0.095)');
-      grad.addColorStop(0.55, 'rgba(8, 42, 140, 0.045)');
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, viewW, viewH);
+    let greetPad = null;
+    if (greetingRect && greetingRect.width > 40 && newChatBlend > 0.05) {
+      const gx0 = greetingRect.left - 34;
+      const gy0 = greetingRect.top - 26;
+      const gx1 = greetingRect.right + 34;
+      const gy1 = greetingRect.bottom + 24;
+      greetPad = {
+        x0: gx0,
+        y0: gy0,
+        x1: gx1,
+        y1: gy1,
+        cx: (gx0 + gx1) * 0.5,
+        cy: (gy0 + gy1) * 0.5,
+        rx: Math.max(80, (gx1 - gx0) * 0.56),
+        ry: Math.max(52, (gy1 - gy0) * 0.58),
+      };
     }
 
     ctx.imageSmoothingEnabled = true;
 
-    // Delicate glowing neural-network / constellation chains linking nearby micro-code hubs!
-    const linkDist = Math.min(viewW, viewH) * 0.165;
-    const linkDist2 = linkDist * linkDist;
-    const chainLimit = Math.min(CHAIN_NODE_COUNT, particles.length);
-    ctx.save();
-    ctx.lineWidth = 0.85;
-    for (let i = 0; i < chainLimit; i++) {
-      const a = particles[i];
-      if (a.x < -20 || a.x > viewW + 20 || a.y < -20 || a.y > viewH + 20) continue;
-      if (compPad && a.x > compPad.x0 + 18 && a.x < compPad.x1 - 18 && a.y > compPad.y0 + 14 && a.y < compPad.y1 - 14) continue;
-      let links = 0;
-      for (let j = i + 1; j < chainLimit && links < 3; j++) {
-        const b = particles[j];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 >= linkDist2) continue;
-        if (compPad && b.x > compPad.x0 + 18 && b.x < compPad.x1 - 18 && b.y > compPad.y0 + 14 && b.y < compPad.y1 - 14) continue;
-        links++;
-        const k = 1 - Math.sqrt(d2) / linkDist;
-        const boost = 1 + Math.max(a.energy, b.energy) * 1.9;
-        const alpha = clamp(k * k * (isLightMode ? 0.24 : 0.44) * boost, 0, isLightMode ? 0.42 : 0.78);
-        if (alpha < 0.015) continue;
-        ctx.strokeStyle = isLightMode
-          ? `rgba(20, 74, 210, ${alpha.toFixed(3)})`
-          : `rgba(60, 184, 255, ${alpha.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
+    // 1) Whisper-soft ambient top warmth/frost atmosphere everywhere (full height, zero seam!)
+    if (!isLightMode) {
+      const topGlow = ctx.createRadialGradient(winW * 0.5, -20, 0, winW * 0.5, -20, Math.min(winW * 0.55, winH * 0.62));
+      topGlow.addColorStop(0, 'rgba(255, 222, 162, 0.038)');
+      topGlow.addColorStop(0.45, 'rgba(116, 194, 255, 0.022)');
+      topGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = topGlow;
+      ctx.fillRect(0, 0, winW, winH);
+    }
 
-        // Subtle traveling light impulse gliding along active chains
-        if (((i + j) % 4) === 0 && k > 0.30) {
-          const u = (simTime * 0.48 + a.phase) % 1;
-          const px = a.x + dx * u;
-          const py = a.y + dy * u;
-          ctx.fillStyle = isLightMode
-            ? `rgba(12, 58, 195, ${(alpha * 1.4).toFixed(3)})`
-            : `rgba(175, 240, 255, ${(Math.min(0.85, alpha * 2.2)).toFixed(3)})`;
-          ctx.fillRect(px - 0.85, py - 0.85, 1.7, 1.7);
+    // 2) Enhanced Interactive New Chat Layer (clipped cleanly to stageRect, crossfaded by newChatBlend!)
+    if (newChatBlend > 0.01) {
+      const sl = stageRect.left;
+      const st = stageRect.top;
+      const sw = stageRect.width;
+      const sh = stageRect.height;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(sl, st, sw, sh);
+      ctx.clip();
+
+      // 2a) Sleek asymmetric winter aurora wash (wide horizontal sky canopy + subtle diagonal warmth, zero circular "face" blobs)
+      if (!isLightMode) {
+        // Primary wide arctic aurora canopy drifting gently from top-center sky beneath the garland
+        ctx.save();
+        const ax1 = sl + sw * (0.44 + 0.05 * Math.sin(simTime * 0.18));
+        const ay1 = st + sh * 0.02;
+        const r1 = Math.max(sw, sh) * 0.48;
+        ctx.translate(ax1, ay1);
+        ctx.scale(1.65, 0.72);
+        const g1 = ctx.createRadialGradient(0, 0, 0, 0, 0, r1);
+        g1.addColorStop(0, `rgba(74, 202, 252, ${(0.092 * newChatBlend).toFixed(4)})`);
+        g1.addColorStop(0.42, `rgba(34, 114, 222, ${(0.046 * newChatBlend).toFixed(4)})`);
+        g1.addColorStop(0.76, `rgba(24, 68, 156, ${(0.014 * newChatBlend).toFixed(4)})`);
+        g1.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g1;
+        ctx.fillRect(-r1, -r1, r1 * 2, r1 * 2);
+        ctx.restore();
+
+        // Secondary warm champagne-gold corner wash (upper-right diagonal counterpoint)
+        ctx.save();
+        const ax2 = sl + sw * (0.84 + 0.035 * Math.cos(simTime * 0.15 + 1.2));
+        const ay2 = st + sh * 0.16;
+        const r2 = Math.max(sw, sh) * 0.42;
+        ctx.translate(ax2, ay2);
+        ctx.scale(1.35, 0.88);
+        const g2 = ctx.createRadialGradient(0, 0, 0, 0, 0, r2);
+        g2.addColorStop(0, `rgba(255, 214, 146, ${(0.064 * newChatBlend).toFixed(4)})`);
+        g2.addColorStop(0.46, `rgba(148, 196, 255, ${(0.024 * newChatBlend).toFixed(4)})`);
+        g2.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g2;
+        ctx.fillRect(-r2, -r2, r2 * 2, r2 * 2);
+        ctx.restore();
+
+        // Subtle deep-glacier floor mist in the lower-left periphery to balance the diagonal
+        ctx.save();
+        const ax3 = sl + sw * (0.14 + 0.03 * Math.sin(simTime * 0.14 + 2.4));
+        const ay3 = st + sh * 0.96;
+        const r3 = Math.max(sw, sh) * 0.40;
+        ctx.translate(ax3, ay3);
+        ctx.scale(1.55, 0.66);
+        const g3 = ctx.createRadialGradient(0, 0, 0, 0, 0, r3);
+        g3.addColorStop(0, `rgba(52, 138, 236, ${(0.048 * newChatBlend).toFixed(4)})`);
+        g3.addColorStop(0.55, `rgba(28, 78, 174, ${(0.018 * newChatBlend).toFixed(4)})`);
+        g3.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g3;
+        ctx.fillRect(-r3, -r3, r3 * 2, r3 * 2);
+        ctx.restore();
+      }
+
+      // 2b) Crystalline Frost & Champagne Constellation Filaments
+      const linkDist = Math.min(sw, sh) * 0.16;
+      const linkDist2 = linkDist * linkDist;
+      const chainLimit = Math.min(CHAIN_NODE_COUNT, codeParticles.length);
+      ctx.save();
+      ctx.lineWidth = 0.78;
+      for (let i = 0; i < chainLimit; i++) {
+        const a = codeParticles[i];
+        const ax = sl + a.x;
+        const ay = st + a.y;
+        if (a.x < -20 || a.x > sw + 20 || a.y < -20 || a.y > sh + 20) continue;
+        if (compPad && ax > compPad.x0 + 18 && ax < compPad.x1 - 18 && ay > compPad.y0 + 14 && ay < compPad.y1 - 14) continue;
+        if (isPointInBox(ax, ay, greetPad)) continue;
+
+        let links = 0;
+        for (let j = i + 1; j < chainLimit && links < 3; j++) {
+          const b = codeParticles[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= linkDist2) continue;
+          const bx = sl + b.x;
+          const by = st + b.y;
+          if (compPad && bx > compPad.x0 + 18 && bx < compPad.x1 - 18 && by > compPad.y0 + 14 && by < compPad.y1 - 14) continue;
+          if (isPointInBox(bx, by, greetPad) || isPointInBox((ax + bx) * 0.5, (ay + by) * 0.5, greetPad)) continue;
+          links++;
+
+          const k = 1 - Math.sqrt(d2) / linkDist;
+          const boost = 1 + Math.max(a.energy, b.energy) * 2.0;
+          const alpha = clamp(k * k * (isLightMode ? 0.22 : 0.42) * boost * newChatBlend, 0, isLightMode ? 0.40 : 0.76);
+          if (alpha < 0.015) continue;
+
+          const warmLink = a.isGold && b.isGold;
+          ctx.strokeStyle = isLightMode
+            ? (warmLink ? `rgba(176, 122, 42, ${alpha.toFixed(3)})` : `rgba(52, 102, 178, ${alpha.toFixed(3)})`)
+            : (warmLink ? `rgba(255, 214, 146, ${alpha.toFixed(3)})` : `rgba(146, 218, 255, ${alpha.toFixed(3)})`);
+          ctx.beginPath();
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(bx, by);
+          ctx.stroke();
+
+          // Tiny traveling starlight impulse gliding along crystalline links
+          if (((i + j) % 4) === 0 && k > 0.32) {
+            const u = (simTime * 0.44 + a.phase) % 1;
+            const px = ax + dx * u;
+            const py = ay + dy * u;
+            ctx.fillStyle = isLightMode
+              ? `rgba(142, 92, 26, ${(alpha * 1.3).toFixed(3)})`
+              : (warmLink
+                ? `rgba(255, 242, 206, ${(Math.min(0.85, alpha * 2.3)).toFixed(3)})`
+                : `rgba(224, 248, 255, ${(Math.min(0.85, alpha * 2.2)).toFixed(3)})`);
+            ctx.fillRect(px - 0.85, py - 0.85, 1.7, 1.7);
+          }
         }
       }
-    }
-    ctx.restore();
+      ctx.restore();
 
-    // Draw all 1150 crisp tiny micro-code symbols via sprite atlas (blazing fast < 0.9ms!)
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
-      if (p.x < -12 || p.x > viewW + 12 || p.y < -12 || p.y > viewH + 12) continue;
-
-      let mask = 1;
-      if (compPad && p.x > compPad.x0 && p.x < compPad.x1 && p.y > compPad.y0 && p.y < compPad.y1) {
-        const dxEdge = Math.min(p.x - compPad.x0, compPad.x1 - p.x);
-        const dyEdge = Math.min(p.y - compPad.y0, compPad.y1 - p.y);
-        mask = lerp(0.55, 0.0, smoothstep(0, 26, Math.min(dxEdge, dyEdge)));
+      // 2c) Frost-Code Micro-Symbols on New Chat
+      for (let i = 0; i < codeParticles.length; i++) {
+        const p = codeParticles[i];
+        if (p.x < -12 || p.x > sw + 12 || p.y < -12 || p.y > sh + 12) continue;
+        const gx = sl + p.x;
+        const gy = st + p.y;
+        const mask = computeComposerMask(gx, gy, compPad) * computeGreetingMask(gx, gy, greetPad);
         if (mask < 0.03) continue;
+
+        const edgeFade = smoothstep(0, 54, p.y) * smoothstep(0, 48, sh - p.y);
+        const twinkle = 0.54 + 0.46 * Math.sin(simTime * 2.3 + p.phase * 2.1);
+        const lum = clamp((p.baseBright * twinkle + p.energy * 0.88) * edgeFade * mask, 0, 1);
+        if (lum < 0.05) continue;
+
+        const lv = Math.min(BRIGHT_LEVELS - 1, Math.floor(lum * (BRIGHT_LEVELS - 1)));
+        const atlasRow = (p.isGold ? BRIGHT_LEVELS : 0) + lv;
+        const sz = 6.0 + p.depth * 2.8 + p.energy * 1.4;
+        ctx.globalAlpha = clamp(lum * 0.92 * newChatBlend, 0.04, 0.94);
+        ctx.drawImage(
+          glyphAtlas,
+          p.glyphIdx * GLYPH_TILE, atlasRow * GLYPH_TILE, GLYPH_TILE, GLYPH_TILE,
+          gx - sz * 0.5, gy - sz * 0.5, sz, sz
+        );
       }
 
-      // Soft vertical fade near extreme top/bottom edges
-      const edgeFade = smoothstep(0, 48, p.y) * smoothstep(0, 48, viewH - p.y);
-      const twinkle = 0.52 + 0.48 * Math.sin(simTime * 2.6 + p.phase * 2.1);
-      const lum = clamp((p.baseBright * twinkle + p.energy * 0.92) * edgeFade * mask, 0, 1);
-      if (lum < 0.05) continue;
+      // 2d) Extra Rich New Chat Snowfall & Champagne Starlight Flakes
+      for (let i = 0; i < newChatFlakes.length; i++) {
+        const f = newChatFlakes[i];
+        const fx = sl + f.x;
+        const fy = st + f.y;
+        if (f.x < -20 || f.x > sw + 20 || f.y < -20 || f.y > sh + 20) continue;
+        const mask = computeComposerMask(fx, fy, compPad) * computeGreetingMask(fx, fy, greetPad);
+        if (mask < 0.04) continue;
+        const edgeFade = smoothstep(0, 44, f.y) * smoothstep(0, 42, sh - f.y);
+        const twinkle = 0.74 + 0.26 * Math.sin(simTime * 1.9 + f.phase * 1.5);
+        const alpha = clamp((f.baseAlpha * 1.18 * twinkle + f.energy * 0.46) * edgeFade * mask * newChatBlend, 0, isLightMode ? 0.78 : 0.96);
+        drawSnowSprite(snowAtlas, f.shape, f.tintRow, fx, fy, f.size * (1 + f.energy * 0.16), f.rot, alpha);
+      }
 
-      const lv = Math.min(BRIGHT_LEVELS - 1, Math.floor(lum * (BRIGHT_LEVELS - 1)));
-      // Delicate small symbol size: ~6.5px - 9.5px (nearly HALF the old clunky size!)
-      const sz = (6.2 + p.depth * 3.0 + p.energy * 1.4);
-      ctx.globalAlpha = clamp(lum * 1.15, 0.14, 0.98);
-      ctx.drawImage(
-        atlas,
-        p.glyphIdx * ATLAS_TILE, lv * ATLAS_TILE, ATLAS_TILE, ATLAS_TILE,
-        p.x - sz * 0.5, p.y - sz * 0.5, sz, sz
-      );
+      ctx.restore();
     }
 
-    // Draw tiny crisp bouncing micro-sparks popped on click
-    for (let i = 0; i < microSparks.length; i++) {
-      const sp = microSparks[i];
+    // 3) Always-On Ambient Background Snowfall Everywhere (Chats, Sidebar, Settings, New Chat)
+    for (let i = 0; i < ambientFlakes.length; i++) {
+      const f = ambientFlakes[i];
+      if (f.x < -20 || f.x > winW + 20 || f.y < -20 || f.y > winH + 20) continue;
+      const compMask = computeComposerMask(f.x, f.y, compPad) * computeGreetingMask(f.x, f.y, greetPad);
+      if (compMask < 0.04) continue;
+      const readMask = computeReadingMask(f.x, f.y);
+      const edgeFade = smoothstep(14, 52, f.y) * smoothstep(0, 44, winH - f.y);
+      const twinkle = 0.76 + 0.24 * Math.sin(simTime * 1.7 + f.phase);
+      const globalTone = isLightMode ? 0.76 : 0.94;
+      const alpha = clamp(f.baseAlpha * twinkle * edgeFade * compMask * readMask * globalTone, 0, isLightMode ? 0.64 : 0.84);
+      drawSnowSprite(snowAtlas, f.shape, f.tintRow, f.x, f.y, f.size, f.rot, alpha);
+    }
+
+    // 4) Tactile Click & Drag Frost-Crystal Sparks
+    for (let i = 0; i < burstSparks.length; i++) {
+      const sp = burstSparks[i];
       const u = sp.life / sp.maxLife;
       const fade = (1 - u) * (1 - u);
       if (fade < 0.03) continue;
-      const lv = Math.min(BRIGHT_LEVELS - 1, Math.max(3, Math.floor((0.45 + fade * 0.55) * (BRIGHT_LEVELS - 1))));
-      ctx.globalAlpha = fade;
-      ctx.drawImage(
-        atlas,
-        sp.glyphIdx * ATLAS_TILE, lv * ATLAS_TILE, ATLAS_TILE, ATLAS_TILE,
-        sp.x - sp.size * 0.5, sp.y - sp.size * 0.5, sp.size, sp.size
-      );
+      const gMask = computeGreetingMask(sp.x, sp.y, greetPad);
+      if (gMask < 0.04) continue;
+      drawSnowSprite(snowAtlas, sp.shape, sp.tintRow, sp.x, sp.y, sp.size * (0.7 + fade * 0.45), sp.rot, fade * 0.95 * gMask);
     }
 
-    // Subtle delicate optical bloom pass (airy & clean — never muddy!)
-    if (!isLightMode) {
+    // 5) Subtle Delicate Optical Bloom Pass (ONLY on dark New Chat so active chats have near-zero GPU cost!)
+    if (!isLightMode && newChatBlend > 0.04) {
       bloomCtx.clearRect(0, 0, bloomCanvas.width, bloomCanvas.height);
       bloomCtx.drawImage(canvas, 0, 0, bloomCanvas.width, bloomCanvas.height);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.filter = 'blur(7px)';
-      ctx.globalAlpha = 0.56;
-      ctx.drawImage(bloomCanvas, 0, 0, viewW, viewH);
+      ctx.globalAlpha = 0.50 * newChatBlend;
+      ctx.drawImage(bloomCanvas, 0, 0, winW, winH);
       ctx.restore();
     }
 
@@ -671,19 +2073,20 @@
   }
 
   function loop(now) {
-    if (!isActive || !userEnabled || document.hidden) {
+    if (atmosphereMode === 'off' || document.hidden) {
       rafId = 0;
       return;
     }
     const dt = lastFrameAt ? clamp((now - lastFrameAt) * 0.001, 0.004, 0.05) : 1 / 60;
     lastFrameAt = now;
     stepFrame(dt);
-    renderFrame();
+    renderAtmosphere();
+    renderGarland();
     rafId = window.requestAnimationFrame(loop);
   }
 
   function startLoop() {
-    if (rafId || !isActive || !userEnabled || document.hidden) return;
+    if (rafId || atmosphereMode === 'off' || document.hidden) return;
     lastFrameAt = performance.now();
     rafId = window.requestAnimationFrame(loop);
   }
@@ -696,42 +2099,56 @@
   }
 
   window.__AGY_NEWCHAT_BG_SNAPSHOT__ = (opts = {}) => {
+    if (opts.mode) atmosphereMode = opts.mode;
     refreshState();
-    initParticles(viewW, viewH);
-    microSparks.length = 0;
-    for (let s = 0; s < 40; s++) stepFrame(1 / 60);
+    newChatBlend = targetNewChat ? 1 : 0;
+    initAmbientFlakes(winW, winH);
+    initNewChatStageParticles(stageRect);
+    burstSparks.length = 0;
+    for (let s = 0; s < 50; s++) stepFrame(1 / 60);
     if (opts.clickX != null && opts.clickY != null) {
-      triggerClickBounce(opts.clickX, opts.clickY);
+      triggerWinterClickBurst(opts.clickX, opts.clickY);
       pointer.x = opts.clickX;
       pointer.y = opts.clickY;
       pointer.active = true;
       for (let s = 0; s < (opts.afterFrames || 10); s++) stepFrame(1 / 60);
     }
-    renderFrame();
+    renderAtmosphere();
+    renderGarland();
     return true;
   };
 
   function refreshState() {
     ensureElements();
-    if (!hostEl) return;
+    if (!hostEl || !garlandHostEl) return;
 
-    const st = computeStageState();
-    const showOnScreen = Boolean(st.isNewChat);
+    const st = computeLayoutState();
+    isLightMode = Boolean(st.isLight);
+    if (document.documentElement) {
+      if (isLightMode) document.documentElement.setAttribute('data-agy-winter-light', '1');
+      else document.documentElement.removeAttribute('data-agy-winter-light');
+    }
+    targetNewChat = Boolean(st.isNewChat);
+    composerRect = st.composerRect;
+    greetingRect = st.greetingRect;
+    readingRect = st.readingRect;
+    syncCanvasSizes(st.fullRect, st.stageRect);
+    syncHeaderSeamBridge();
 
-    if (showOnScreen && userEnabled) {
-      stageRect = st.stageRect;
-      composerRect = st.composerRect;
-      isLightMode = Boolean(st.isLight);
-      syncCanvasSize(stageRect);
-      isActive = true;
-      hostEl.style.opacity = '1';
-      startLoop();
-    } else {
-      isActive = false;
+    if (atmosphereMode === 'off') {
       hostEl.style.opacity = '0';
+      garlandHostEl.style.opacity = '0';
       stopLoop();
       pointer.active = false;
       pointer.down = false;
+    } else if (atmosphereMode === 'garland') {
+      hostEl.style.opacity = '0';
+      garlandHostEl.style.opacity = '1';
+      startLoop();
+    } else {
+      hostEl.style.opacity = '1';
+      garlandHostEl.style.opacity = '1';
+      startLoop();
     }
   }
 
@@ -744,7 +2161,329 @@
     }, delay);
   }
 
+  const REPLY_CHIME_MIN_CHARS = 200;
+  const REPLY_CHIME_COOLDOWN_MS = 3500;
+  let chimeAudioCtx = null;
+  let chimeAudioBuf = null;
+  let chimeWavUrl = null;
+  let chimeSuspendTimer = 0;
+  let chimeUnlocked = false;
+  let lastChimePlayedAt = 0;
+
+  let domChimeChatSig = '';
+  let domChimeWasGen = false;
+  let domChimeIdleTicks = 0;
+  let domChimeLastRespEl = null;
+  let domChimeLastCancelAt = 0;
+
+  function getIpcRenderer() {
+    try {
+      if (typeof electron_1 !== 'undefined' && electron_1 && electron_1.ipcRenderer) {
+        return electron_1.ipcRenderer;
+      }
+      if (typeof require === 'function') {
+        const elMod = require('electron');
+        if (elMod && elMod.ipcRenderer) return elMod.ipcRenderer;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function buildReplyChimeSamples(sampleRate) {
+    const sr = Math.max(22050, Math.round(sampleRate || 44100));
+    const duration = 0.54;
+    const len = Math.floor(sr * duration);
+    const out = new Float32Array(len);
+    const masterGain = 0.215;
+    const notes = [
+      { start: 0.000, freq: 659.25, amp: 0.52, tau: 0.094, h2: 0.155, h2Tau: 0.038, h3: 0.025, h3Tau: 0.018 },
+      { start: 0.086, freq: 880.00, amp: 0.68, tau: 0.142, h2: 0.135, h2Tau: 0.042, h3: 0.020, h3Tau: 0.018 },
+    ];
+    const attackSec = 0.0065;
+    const tailFadeSec = 0.045;
+    const tailFadeStart = duration - tailFadeSec;
+    const TWO_PI = Math.PI * 2;
+
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      let sample = 0;
+      for (let n = 0; n < notes.length; n++) {
+        const nt = notes[n];
+        const dt = t - nt.start;
+        if (dt < 0) continue;
+        const atk = dt < attackSec ? 0.5 * (1 - Math.cos((Math.PI * dt) / attackSec)) : 1;
+        const env = atk * Math.exp(-dt / nt.tau);
+        const w = TWO_PI * nt.freq * dt;
+        const tone =
+          Math.sin(w) +
+          nt.h2 * Math.exp(-dt / nt.h2Tau) * Math.sin(w * 2) +
+          nt.h3 * Math.exp(-dt / nt.h3Tau) * Math.sin(w * 3);
+        sample += nt.amp * env * tone;
+      }
+      if (t > tailFadeStart) {
+        const u = Math.min(1, (t - tailFadeStart) / tailFadeSec);
+        sample *= 0.5 * (1 + Math.cos(Math.PI * u));
+      }
+      out[i] = Math.max(-0.95, Math.min(0.95, sample * masterGain));
+    }
+    return { samples: out, sampleRate: sr };
+  }
+
+  function buildReplyChimeWavUrl() {
+    if (chimeWavUrl) return chimeWavUrl;
+    try {
+      const built = buildReplyChimeSamples(44100);
+      const samples = built.samples;
+      const sr = built.sampleRate;
+      const dataBytes = samples.length * 2;
+      const buf = new ArrayBuffer(44 + dataBytes);
+      const view = new DataView(buf);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + dataBytes, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sr, true);
+      view.setUint32(28, sr * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, dataBytes, true);
+      let pos = 44;
+      for (let i = 0; i < samples.length; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(pos, s < 0 ? Math.round(s * 32768) : Math.round(s * 32767), true);
+        pos += 2;
+      }
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 4096) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(bytes.length, i + 4096)));
+      }
+      chimeWavUrl = 'data:audio/wav;base64,' + window.btoa(bin);
+      return chimeWavUrl;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function ensureChimeAudioCtx() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!chimeAudioCtx || chimeAudioCtx.state === 'closed') {
+        chimeAudioCtx = new AudioCtx();
+        chimeAudioBuf = null;
+      }
+      return chimeAudioCtx;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function unlockReplyChimeAudio() {
+    if (chimeUnlocked) return;
+    chimeUnlocked = true;
+    try {
+      const ac = ensureChimeAudioCtx();
+      if (!ac) return;
+      const playSilentAndSuspend = () => {
+        try {
+          const b = ac.createBuffer(1, 1, ac.sampleRate || 44100);
+          const src = ac.createBufferSource();
+          src.buffer = b;
+          src.connect(ac.destination);
+          src.start(0);
+          window.setTimeout(() => {
+            try {
+              if (chimeAudioCtx && chimeAudioCtx.state === 'running' && Date.now() - lastChimePlayedAt > 900) {
+                void chimeAudioCtx.suspend().catch(() => {});
+              }
+            } catch (_) {}
+          }, 80);
+        } catch (_) {}
+      };
+      if (ac.state === 'suspended' && typeof ac.resume === 'function') {
+        void ac.resume().then(playSilentAndSuspend).catch(() => {});
+      } else {
+        playSilentAndSuspend();
+      }
+    } catch (_) {}
+  }
+
+  function playReplyChimeFallbackAudio() {
+    try {
+      const url = buildReplyChimeWavUrl();
+      if (!url || typeof window.Audio !== 'function') return false;
+      const el = new window.Audio(url);
+      el.volume = 1;
+      const p = el.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function playReplyChime(source) {
+    if (window.__AGY_NEWCHAT_BG_PREVIEW__) return false;
+    try {
+      if (!document.hidden && typeof document.hasFocus === 'function' && document.hasFocus()) {
+        return false;
+      }
+      const now = Date.now();
+      const cooldown = source === 'dom' ? 6500 : REPLY_CHIME_COOLDOWN_MS;
+      if (now - lastChimePlayedAt < cooldown) return false;
+      lastChimePlayedAt = now;
+
+      const ac = ensureChimeAudioCtx();
+      if (ac) {
+        const triggerBuffer = () => {
+          try {
+            if (!chimeAudioBuf || chimeAudioBuf.sampleRate !== ac.sampleRate) {
+              const built = buildReplyChimeSamples(ac.sampleRate || 44100);
+              const ab = ac.createBuffer(1, built.samples.length, built.sampleRate);
+              ab.getChannelData(0).set(built.samples);
+              chimeAudioBuf = ab;
+            }
+            const src = ac.createBufferSource();
+            src.buffer = chimeAudioBuf;
+            src.connect(ac.destination);
+            src.start(0);
+            if (chimeSuspendTimer) window.clearTimeout(chimeSuspendTimer);
+            chimeSuspendTimer = window.setTimeout(() => {
+              chimeSuspendTimer = 0;
+              try {
+                if (chimeAudioCtx && chimeAudioCtx.state === 'running') {
+                  void chimeAudioCtx.suspend().catch(() => {});
+                }
+              } catch (_) {}
+            }, 900);
+          } catch (_) {
+            playReplyChimeFallbackAudio();
+          }
+        };
+        if (ac.state === 'suspended' && typeof ac.resume === 'function') {
+          void ac.resume().then(triggerBuffer).catch(() => { playReplyChimeFallbackAudio(); });
+        } else {
+          triggerBuffer();
+        }
+        return true;
+      }
+      return playReplyChimeFallbackAudio();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function extractDomReplyVisibleLen(respEl) {
+    if (!respEl || !respEl.querySelectorAll) return 0;
+    try {
+      const mdRoots = respEl.querySelectorAll('[data-markdown-root]');
+      let raw = '';
+      if (mdRoots && mdRoots.length > 0) {
+        for (let i = 0; i < mdRoots.length; i++) {
+          if (isInsideProtectedUi(mdRoots[i]) || !isElementVisible(mdRoots[i])) continue;
+          raw += ' ' + (mdRoots[i].textContent || '');
+        }
+      } else {
+        const blocks = respEl.querySelectorAll('p, li, blockquote, pre, td');
+        for (let i = 0; i < blocks.length; i++) {
+          const b = blocks[i];
+          if (isInsideProtectedUi(b) || !isElementVisible(b)) continue;
+          if (b.closest && b.closest('[data-testid="thinking-collapsible-trigger"], [data-testid="worked-for-collapsible"]')) continue;
+          raw += ' ' + (b.textContent || '');
+        }
+      }
+      return raw.replace(/\s+/g, ' ').trim().length;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function tickDomReplyChimeFallback() {
+    if (window.__AGY_NEWCHAT_BG_PREVIEW__) return;
+    try {
+      const firstUser = document.querySelector('[data-testid="user-message-content"]');
+      const chatSig = (window.location ? (window.location.pathname + window.location.search + window.location.hash) : '') + '|' +
+        (firstUser ? (firstUser.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) : '');
+      if (chatSig !== domChimeChatSig) {
+        domChimeChatSig = chatSig;
+        domChimeWasGen = false;
+        domChimeIdleTicks = 0;
+        const existingResps = document.querySelectorAll('[data-testid="agent-response"]');
+        domChimeLastRespEl = existingResps && existingResps.length ? existingResps[existingResps.length - 1] : null;
+        return;
+      }
+
+      const genBtns = document.querySelectorAll('[data-testid="input-cancel-button"], [data-testid="cancel-invocation-button"], [data-testid="send-button-loading"], [data-testid="send-button-pending"]');
+      let isGen = false;
+      for (let i = 0; i < genBtns.length; i++) {
+        if (!isInsideProtectedUi(genBtns[i]) && isElementVisible(genBtns[i])) {
+          isGen = true;
+          break;
+        }
+      }
+
+      if (isGen) {
+        domChimeWasGen = true;
+        domChimeIdleTicks = 0;
+        return;
+      }
+
+      if (!domChimeWasGen) return;
+      domChimeIdleTicks += 1;
+      if (domChimeIdleTicks < 2) return;
+
+      domChimeWasGen = false;
+      domChimeIdleTicks = 0;
+      if (Date.now() - domChimeLastCancelAt < 4500) return;
+
+      const resps = document.querySelectorAll('[data-testid="agent-response"]');
+      let lastResp = null;
+      for (let i = resps.length - 1; i >= 0; i--) {
+        if (!isInsideProtectedUi(resps[i]) && isElementVisible(resps[i])) {
+          lastResp = resps[i];
+          break;
+        }
+      }
+      if (!lastResp || lastResp === domChimeLastRespEl) return;
+      const visLen = extractDomReplyVisibleLen(lastResp);
+      domChimeLastRespEl = lastResp;
+      if (visLen >= REPLY_CHIME_MIN_CHARS) {
+        playReplyChime('dom');
+      }
+    } catch (_) {}
+  }
+
+  function initReplyChime() {
+    if (window.__AGY_NEWCHAT_BG_PREVIEW__) return;
+    try {
+      window.addEventListener('pointerdown', (ev) => {
+        unlockReplyChimeAudio();
+        try {
+          const t = ev && ev.target;
+          if (t && t.closest && t.closest('[data-testid="input-cancel-button"], [data-testid="cancel-invocation-button"]')) {
+            domChimeLastCancelAt = Date.now();
+          }
+        } catch (_) {}
+      }, { capture: true, passive: true });
+      window.addEventListener('keydown', () => unlockReplyChimeAudio(), { capture: true, passive: true, once: true });
+
+      const ipc = getIpcRenderer();
+      if (ipc && typeof ipc.on === 'function') {
+        ipc.on('agy-custom-splash:reply-chime', () => {
+          playReplyChime('main');
+        });
+      }
+    } catch (_) {}
+  }
+
   function boot() {
+    initReplyChime();
     refreshState();
     try {
       const root = document.querySelector('#root, #app') || document.body;
@@ -752,7 +2491,9 @@
         const mo = new MutationObserver((muts) => {
           for (let i = 0; i < muts.length; i++) {
             const t = muts[i].target;
-            if (t && (t === hostEl || (t.closest && (t.closest('#' + HOST_ID) || t.closest('#rudex-studio-host'))))) {
+            if (t && (t === hostEl || t === garlandHostEl || t === headerSeamEl || (t.closest && (
+              t.closest('#' + HOST_ID) || t.closest('#' + GARLAND_ID) || t.closest('#' + HEADER_SEAM_ID) || t.closest('#rudex-studio-host')
+            )))) {
               continue;
             }
             scheduleRefresh(160);
@@ -768,9 +2509,12 @@
     window.addEventListener('hashchange', () => scheduleRefresh(80), { passive: true });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) stopLoop();
-      else if (isActive && userEnabled) startLoop();
+      else if (atmosphereMode !== 'off') startLoop();
     });
-    window.setInterval(() => refreshState(), 1200);
+    window.setInterval(() => {
+      refreshState();
+      tickDomReplyChimeFallback();
+    }, 1200);
   }
 
   if (document.readyState === 'loading') {

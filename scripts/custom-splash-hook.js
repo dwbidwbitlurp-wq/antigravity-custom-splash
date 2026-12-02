@@ -17,6 +17,7 @@ function main() {
   drainStdinSafe();
   const assetsDir = core.resolveAssetsDir();
   if (!assetsDir) return;
+  core.syncUserDataMirror(assetsDir);
 
   for (const resDir of core.getCandidateResourcesDirs()) {
     const distDir = path.join(resDir, "app", "dist");

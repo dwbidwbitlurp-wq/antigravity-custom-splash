@@ -419,6 +419,48 @@ function copyDirRecursiveSync(srcDir, dstDir) {
   }
 }
 
+function syncUserDataMirror(assetsDir) {
+  try {
+    const mirrorDir = path.join(getUserDataDir(), "custom-splash");
+    if (!assetsDir || path.resolve(assetsDir) === path.resolve(mirrorDir)) return false;
+    if (!fs.existsSync(mirrorDir)) return false;
+    const files = ["splash.html", "newchat-bg.js", "loadingOverlay.patched.js", "anim-frames.js"];
+    let updated = false;
+    for (const name of files) {
+      const src = path.join(assetsDir, name);
+      const dst = path.join(mirrorDir, name);
+      if (!fs.existsSync(src)) continue;
+      let same = false;
+      if (fs.existsSync(dst)) {
+        const ss = fs.statSync(src);
+        const ds = fs.statSync(dst);
+        if (ss.size === ds.size) {
+          same = name === "anim-frames.js" ? true : fs.readFileSync(src).equals(fs.readFileSync(dst));
+        }
+      }
+      if (!same) {
+        if (name === "anim-frames.js") {
+          fs.copyFileSync(src, dst);
+        } else {
+          writeFileAtomic(dst, fs.readFileSync(src, "utf8"));
+        }
+        updated = true;
+      }
+    }
+    return updated;
+  } catch (_) {
+    return false;
+  }
+}
+
+function isRudexInstalled(resDir) {
+  try {
+    if (fs.existsSync(path.join(getPluginsBaseDir(), "rudex", "plugin.json"))) return true;
+    if (resDir && fs.existsSync(path.join(resDir, "app", "rudex-patch-meta.json"))) return true;
+  } catch (_) {}
+  return false;
+}
+
 function patchDistDir(distDir, assetsDir) {
   const overlaySrcPath = path.join(assetsDir, "loadingOverlay.patched.js");
   const newchatSrcPath = path.join(assetsDir, "newchat-bg.js");
@@ -524,6 +566,8 @@ module.exports = {
   unpackAsar,
   hashFileSha256,
   copyDirRecursiveSync,
+  syncUserDataMirror,
+  isRudexInstalled,
   patchDistDir,
   stripNewchatFromPreload,
 };

@@ -1,9 +1,9 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "custom-splash",
-  "displayName": "Custom Splash & Live New Chat BG",
-  "version": "1.0.0",
-  "description": "Animated electric-blue micro-ASCII startup splash and interactive live micro-code constellation background for the empty New Chat screen in Google Antigravity 2.0, with automatic update protection.",
+  "displayName": "Custom Splash & Winter Atmosphere",
+  "version": "2.1.0",
+  "description": "Winter & New Year edition for Google Antigravity 2.0: frost-crystal micro-ASCII startup splash, always-on minimalist fairy-light garland and gentle background snowfall across the entire interface, sleek winter aurora & interactive frost-code constellation on New Chat, subtle background chime for completed replies, and automatic update protection (works standalone or alongside Rudex).",
   "logo": "assets/logo.svg",
   "author": {
     "name": "shamex",
@@ -12,7 +12,7 @@
   "homepage": "https://github.com/dwbidwbitlurp-wq/antigravity-custom-splash",
   "repository": "https://github.com/dwbidwbitlurp-wq/antigravity-custom-splash",
   "suggestedPrompts": [
-    "Установи кастомную заставку и живой фон нового чата",
+    "Установи зимнюю заставку и новогоднюю атмосферу",
     "Проверь статус custom-splash",
     "Удали custom-splash и верни стандартный экран запуска"
   ]

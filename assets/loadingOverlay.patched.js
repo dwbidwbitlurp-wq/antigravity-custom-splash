@@ -10,6 +10,288 @@ const utils_1 = require("./utils");
 
 // Play the full animated entrance once per app launch; secondary windows use the quick loader.
 let hasPlayedStartupIntro = false;
+let replyChimeWatcherStarted = false;
+
+const REPLY_CHIME_MIN_CHARS = 200;
+const REPLY_CHIME_COOLDOWN_MS = 3500;
+const REPLY_CHIME_MAX_AGE_MS = 20000;
+const REPLY_CHIME_MAX_TRACKED = 120;
+const REPLY_CHIME_MAX_TAIL_BYTES = 131072;
+const TRANSCRIPT_REL_RE = /^([A-Za-z0-9._-]+)\/\.system_generated\/logs\/transcript\.jsonl$/;
+
+function computeVisibleReplyLength(raw) {
+    if (typeof raw !== "string" || !raw) return 0;
+    const cleaned = raw
+        .replace(/\[([^\]]+)\]\((?:[^()\s]+|\([^)]*\))*\)/g, "$1")
+        .replace(/```[\w-]*\s*/g, " ")
+        .replace(/[`*_~#>]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    return cleaned.length;
+}
+
+function checkIsUserChatSync(filePath) {
+    let fd = null;
+    try {
+        fd = fs.openSync(filePath, "r");
+        const st = fs.fstatSync(fd);
+        if (!st || st.size === 0) return null;
+        const readLen = Math.min(st.size, 4096);
+        const buf = Buffer.allocUnsafe(readLen);
+        const n = fs.readSync(fd, buf, 0, readLen, 0);
+        if (n <= 0) return null;
+        const head = buf.subarray(0, n).toString("utf8");
+        const nl = head.indexOf("\n");
+        if (nl !== -1) {
+            const firstLine = head.slice(0, nl).trim();
+            if (!firstLine) return null;
+            const obj = JSON.parse(firstLine);
+            return Boolean(obj && obj.type === "USER_INPUT" && obj.source === "USER_EXPLICIT");
+        }
+        // Long first prompt (> 4 KB): check header metadata fields at start of line 1
+        const prefix = head.slice(0, 512);
+        if (/"type"\s*:\s*"USER_INPUT"/.test(prefix) && /"source"\s*:\s*"USER_EXPLICIT"/.test(prefix)) {
+            return true;
+        }
+        if (/"type"\s*:\s*"SYSTEM_MESSAGE"/.test(prefix) || /"source"\s*:\s*"SYSTEM"/.test(prefix)) {
+            return false;
+        }
+        return null;
+    }
+    catch (_) {
+        return null;
+    }
+    finally {
+        if (fd !== null) {
+            try { fs.closeSync(fd); } catch (_) {}
+        }
+    }
+}
+
+function isAnyAntigravityWindowFocused() {
+    try {
+        if (typeof utils_1.getFocusedHubWindow === "function") {
+            const focused = utils_1.getFocusedHubWindow();
+            if (focused && !focused.isDestroyed?.() && focused.isVisible?.() && !focused.isMinimized?.()) {
+                return true;
+            }
+        }
+        const seen = new Set();
+        const lists = [
+            typeof utils_1.getHubWindows === "function" ? utils_1.getHubWindows() : [],
+            typeof electron_1.BaseWindow?.getAllWindows === "function" ? electron_1.BaseWindow.getAllWindows() : [],
+            typeof electron_1.BrowserWindow?.getAllWindows === "function" ? electron_1.BrowserWindow.getAllWindows() : [],
+        ];
+        for (let l = 0; l < lists.length; l++) {
+            const arr = lists[l];
+            if (!Array.isArray(arr)) continue;
+            for (let i = 0; i < arr.length; i++) {
+                const w = arr[i];
+                if (!w || seen.has(w) || w.isDestroyed?.()) continue;
+                seen.add(w);
+                if (w.isVisible?.() && !w.isMinimized?.() && w.isFocused?.()) {
+                    return true;
+                }
+            }
+        }
+    }
+    catch (_) {}
+    return false;
+}
+
+function getPrimaryHubContents() {
+    try {
+        const preferred = typeof utils_1.getLastFocusedLocalHubWindow === "function"
+            ? utils_1.getLastFocusedLocalHubWindow()
+            : null;
+        if (preferred && !preferred.isDestroyed?.()) {
+            const wc = (typeof utils_1.getHubWebContents === "function" ? utils_1.getHubWebContents(preferred) : null) || preferred.webContents;
+            if (wc && !wc.isDestroyed?.()) return wc;
+        }
+        const wins = typeof utils_1.getHubWindows === "function"
+            ? utils_1.getHubWindows()
+            : (electron_1.BaseWindow?.getAllWindows?.() || electron_1.BrowserWindow?.getAllWindows?.() || []);
+        for (let i = 0; i < wins.length; i++) {
+            const w = wins[i];
+            if (!w || w.isDestroyed?.()) continue;
+            const wc = (typeof utils_1.getHubWebContents === "function" ? utils_1.getHubWebContents(w) : null) || w.webContents;
+            if (wc && !wc.isDestroyed?.()) return wc;
+        }
+    }
+    catch (_) {}
+    return null;
+}
+
+function ensureReplyChimeWatcher() {
+    if (replyChimeWatcherStarted) return;
+    replyChimeWatcherStarted = true;
+    try {
+        const brainDir = path.join(os.homedir(), ".gemini", "antigravity", "brain");
+        if (!fs.existsSync(brainDir)) return;
+
+        const watcherBootMs = Date.now();
+        const trackedChats = new Map();
+        const pendingTimers = new Map();
+        let lastChimeSentAt = 0;
+        let watcher = null;
+
+        const inspectTranscript = (convId, filePath) => {
+            try {
+                if (!fs.existsSync(filePath)) return;
+                const st = fs.statSync(filePath);
+                if (!st || !st.isFile() || st.size === 0) return;
+
+                let state = trackedChats.get(convId);
+                let firstSeen = false;
+                if (!state) {
+                    const isUserChat = checkIsUserChatSync(filePath);
+                    if (isUserChat === null) return;
+                    if (trackedChats.size >= REPLY_CHIME_MAX_TRACKED) {
+                        const oldestKey = trackedChats.keys().next().value;
+                        if (oldestKey !== undefined) trackedChats.delete(oldestKey);
+                    }
+                    state = { isUserChat, offset: 0, lastStepIndex: -1 };
+                    trackedChats.set(convId, state);
+                    firstSeen = true;
+                }
+                if (!state.isUserChat) {
+                    state.offset = st.size;
+                    return;
+                }
+
+                if (st.size < state.offset) {
+                    state.offset = 0;
+                    state.lastStepIndex = -1;
+                }
+                if (st.size === state.offset) return;
+
+                const prevOffset = state.offset;
+                const readFrom = firstSeen
+                    ? Math.max(0, st.size - REPLY_CHIME_MAX_TAIL_BYTES)
+                    : Math.max(prevOffset, st.size - REPLY_CHIME_MAX_TAIL_BYTES);
+                const toRead = st.size - readFrom;
+                if (toRead <= 0) return;
+
+                let chunk = "";
+                let fd = null;
+                try {
+                    fd = fs.openSync(filePath, "r");
+                    const buf = Buffer.allocUnsafe(toRead);
+                    const n = fs.readSync(fd, buf, 0, toRead, readFrom);
+                    if (n <= 0) return;
+                    chunk = buf.subarray(0, n).toString("utf8");
+                }
+                finally {
+                    if (fd !== null) {
+                        try { fs.closeSync(fd); } catch (_) {}
+                    }
+                }
+
+                // Advance offset only through the last complete newline so mid-flush lines are re-read cleanly
+                const lastNl = chunk.lastIndexOf("\n");
+                if (lastNl === -1) {
+                    if (toRead >= REPLY_CHIME_MAX_TAIL_BYTES) state.offset = st.size;
+                    return;
+                }
+                const completePart = chunk.slice(0, lastNl);
+                state.offset = readFrom + Buffer.byteLength(completePart, "utf8") + 1;
+
+                let lines = completePart.split("\n");
+                if (readFrom > 0 && (firstSeen || readFrom > prevOffset)) {
+                    lines = lines.slice(1);
+                }
+
+                const now = Date.now();
+                let shouldChime = false;
+                let bestLen = 0;
+
+                for (let i = 0; i < lines.length; i++) {
+                    const line = lines[i].trim();
+                    if (!line || line[0] !== "{") continue;
+                    let entry = null;
+                    try { entry = JSON.parse(line); } catch (_) { continue; }
+                    if (!entry || typeof entry !== "object") continue;
+
+                    if (typeof entry.step_index === "number") {
+                        if (entry.step_index <= state.lastStepIndex) continue;
+                        state.lastStepIndex = entry.step_index;
+                    }
+
+                    if (entry.type !== "PLANNER_RESPONSE" || entry.status !== "DONE") continue;
+                    if (Array.isArray(entry.tool_calls) && entry.tool_calls.length > 0) continue;
+
+                    const createdAtMs = Date.parse(entry.created_at || "");
+                    if (!Number.isFinite(createdAtMs)) continue;
+                    if (createdAtMs < watcherBootMs - 1000) continue;
+                    if (now - createdAtMs > REPLY_CHIME_MAX_AGE_MS) continue;
+
+                    const isTruncated = Array.isArray(entry.truncated_fields) && entry.truncated_fields.includes("content");
+                    const visLen = computeVisibleReplyLength(entry.content || "");
+                    if (isTruncated || visLen >= REPLY_CHIME_MIN_CHARS) {
+                        shouldChime = true;
+                        bestLen = Math.max(bestLen, isTruncated ? Math.max(visLen, REPLY_CHIME_MIN_CHARS) : visLen);
+                    }
+                }
+
+                if (shouldChime && !isAnyAntigravityWindowFocused()) {
+                    if (now - lastChimeSentAt >= REPLY_CHIME_COOLDOWN_MS) {
+                        const wc = getPrimaryHubContents();
+                        if (wc) {
+                            lastChimeSentAt = now;
+                            try {
+                                wc.send("agy-custom-splash:reply-chime", { convId, length: bestLen, at: now });
+                            }
+                            catch (_) {}
+                        }
+                    }
+                }
+            }
+            catch (_) {}
+        };
+
+        const scheduleInspect = (convId, filePath) => {
+            const existing = pendingTimers.get(convId);
+            if (existing) clearTimeout(existing);
+            const t = setTimeout(() => {
+                pendingTimers.delete(convId);
+                inspectTranscript(convId, filePath);
+            }, 260);
+            if (typeof t.unref === "function") t.unref();
+            pendingTimers.set(convId, t);
+        };
+
+        watcher = fs.watch(brainDir, { recursive: true, persistent: false }, (_eventType, filename) => {
+            if (!filename) return;
+            const norm = String(filename).replace(/\\/g, "/");
+            const m = TRANSCRIPT_REL_RE.exec(norm);
+            if (!m) return;
+            const convId = m[1];
+            const fullPath = path.join(brainDir, convId, ".system_generated", "logs", "transcript.jsonl");
+            scheduleInspect(convId, fullPath);
+        });
+        watcher.on("error", () => {});
+
+        electron_1.app?.once?.("will-quit", () => {
+            try {
+                for (const t of pendingTimers.values()) clearTimeout(t);
+                pendingTimers.clear();
+                if (watcher) {
+                    watcher.close();
+                    watcher = null;
+                }
+            }
+            catch (_) {}
+        });
+    }
+    catch (_) {}
+}
+
+try {
+    if (electron_1.app && typeof electron_1.app.whenReady === "function") {
+        void electron_1.app.whenReady().then(() => ensureReplyChimeWatcher()).catch(() => {});
+    }
+}
+catch (_) {}
 
 function getCustomSplashPath() {
     const candidates = [];
@@ -125,6 +407,7 @@ function attachDefaultLoadingOverlay(win, foregroundColor, backgroundColor) {
 }
 
 function attachLoadingOverlay(win, foregroundColor, backgroundColor) {
+    ensureReplyChimeWatcher();
     const customSplashPath = !hasPlayedStartupIntro ? getCustomSplashPath() : null;
     if (!customSplashPath) {
         attachDefaultLoadingOverlay(win, foregroundColor, backgroundColor);

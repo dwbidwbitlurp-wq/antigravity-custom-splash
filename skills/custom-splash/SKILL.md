@@ -1,13 +1,15 @@
 ---
 name: custom-splash
 description: >-
-  Installs, checks status of, or uninstalls the Custom Splash & Live New Chat BG
+  Installs, checks status of, or uninstalls the Custom Splash & Winter Atmosphere
   plugin for Google Antigravity 2.0 (Windows, macOS, Linux).
 ---
 
-# Custom Splash & Live New Chat BG
+# Custom Splash & Winter Atmosphere
 
-Adds a centered electric-blue micro-ASCII entrance splash animation at Antigravity startup and an interactive micro-code constellation background on the empty New Chat screen, plus an automatic update guard that restores both after Rudex or Antigravity updates.
+Adds a winter/New Year frost-crystal micro-ASCII entrance splash animation at Antigravity startup, an always-on minimalist fairy-light garland and subtle background snowfall across chats, sidebar, and settings, a sleek winter aurora & interactive frost-code constellation on the empty New Chat screen, a soft background chime when a chat finishes a substantive reply while the window is unfocused, and automatic update protection after Antigravity or Rudex updates. Works standalone (without Rudex) or alongside Rudex with any theme settings.
+
+Press `Ctrl+Alt+Shift+N` at any time to cycle modes (`Full Winter` -> `Garland Only` -> `Off`).
 
 ## Critical Safety Rules
 
@@ -27,7 +29,7 @@ Check if `node` is on `PATH`. If not, Antigravity itself acts as Node with `ELEC
 ### 1. Install or Update
 
 Run `scripts/install.js`:
-- `STATUS=ACTIVATED`: Custom splash & New Chat live background are installed and ready; ask the user to restart Antigravity once.
+- `STATUS=ACTIVATED`: Custom splash & Winter Atmosphere are installed and ready; ask the user to restart Antigravity once.
 - `STATUS=LOCKED_NEEDS_ACTIVATOR`: Give the user a clickable `file://` link to `ACTIVATOR_PATH`.
 
 ### 2. Check Status

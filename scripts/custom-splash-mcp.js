@@ -9,18 +9,53 @@ function syncIfNeeded() {
   try {
     const assetsDir = core.resolveAssetsDir();
     if (!assetsDir) return;
+    core.syncUserDataMirror(assetsDir);
 
     for (const resDir of core.getCandidateResourcesDirs()) {
-      const distDir = path.join(resDir, "app", "dist");
+      if (!fs.existsSync(resDir)) continue;
+      const appDir = path.join(resDir, "app");
+      const distDir = path.join(appDir, "dist");
+      const asarPath = path.join(resDir, "app.asar");
+
+      // Case 1: Unpacked resources/app exists (with Rudex or standalone) — keep dist synced immediately
       if (
-        !fs.existsSync(path.join(distDir, "loadingOverlay.js")) ||
-        !fs.existsSync(path.join(distDir, "preload.js"))
+        fs.existsSync(path.join(distDir, "loadingOverlay.js")) &&
+        fs.existsSync(path.join(distDir, "preload.js"))
       ) {
-        continue;
+        if (!core.isDistSynced(assetsDir, distDir)) {
+          core.patchDistDir(distDir, assetsDir);
+        }
+        return;
       }
-      if (core.isDistSynced(assetsDir, distDir)) return;
-      core.patchDistDir(distDir, assetsDir);
-      return;
+
+      // Case 2: Fresh app.asar update when Rudex is NOT installed — attempt safe standalone re-unpack
+      if (fs.existsSync(asarPath) && !core.isRudexInstalled(resDir)) {
+        const stagingDir = path.join(resDir, ".custom-splash-staging");
+        try {
+          if (fs.existsSync(stagingDir)) fs.rmSync(stagingDir, { recursive: true, force: true });
+          core.unpackAsar(asarPath, stagingDir);
+          const stDist = path.join(stagingDir, "dist");
+          const patchRes = core.patchDistDir(stDist, assetsDir);
+          if (patchRes && patchRes.ok) {
+            const info = core.detectAntigravity({ resDir });
+            const backupPath = path.join(resDir, `app.asar.orig-${info.appVersion || "auto"}`);
+            try {
+              if (!fs.existsSync(backupPath)) fs.renameSync(asarPath, backupPath);
+              else fs.unlinkSync(asarPath);
+              if (fs.existsSync(appDir)) fs.rmSync(appDir, { recursive: true, force: true });
+              fs.renameSync(stagingDir, appDir);
+            } catch (_) {
+              // Locked while running; leave staged dir tidy and retry on next launch/hook
+              try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch (_) {}
+            }
+          } else {
+            try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch (_) {}
+          }
+        } catch (_) {
+          try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch (_) {}
+        }
+        return;
+      }
     }
   } catch (_) {}
 }
@@ -29,8 +64,9 @@ function syncIfNeeded() {
 let resWatcher = null;
 let watchedResDir = "";
 let debounceTimer = null;
+let pollTimer = null;
 
-function scheduleSync(delayMs = 1000) {
+function scheduleSync(delayMs = 900) {
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
     debounceTimer = null;
@@ -51,25 +87,30 @@ function refreshWatchers() {
   try {
     resWatcher = fs.watch(resDir, { recursive: true }, (_ev, filename) => {
       if (!filename) {
-        scheduleSync(1000);
+        scheduleSync(900);
         return;
       }
       const rel = String(filename).replace(/\\/g, "/");
       if (
         rel === "app" ||
+        rel === "app.asar" ||
+        rel === "app/rudex-patch-meta.json" ||
         rel === "app/dist" ||
         rel === "app/dist/loadingOverlay.js" ||
         rel === "app/dist/preload.js"
       ) {
-        scheduleSync(1000);
+        scheduleSync(900);
       }
     });
-    resWatcher.on("error", () => {});
+    resWatcher.on("error", () => {
+      watchedResDir = "";
+    });
   } catch (_) {}
 }
 
 function closeWatchers() {
   if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   if (resWatcher) { try { resWatcher.close(); } catch (_) {} resWatcher = null; }
 }
 
@@ -100,7 +141,7 @@ function handleJsonRpc(msg) {
       result: {
         protocolVersion: (params && params.protocolVersion) || "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "custom-splash-guard", version: "1.0.0" },
+        serverInfo: { name: "custom-splash-guard", version: "2.0.0" },
       },
     });
     return;
@@ -177,3 +218,10 @@ process.on("SIGTERM", () => {
 
 syncIfNeeded();
 refreshWatchers();
+
+// Lightweight safety poll (every 45s) in case an OS file-watch event was dropped during a major app/Rudex update
+pollTimer = setInterval(() => {
+  refreshWatchers();
+  syncIfNeeded();
+}, 45000);
+if (pollTimer.unref) pollTimer.unref();

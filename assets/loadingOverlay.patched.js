@@ -10,7 +10,33 @@ const utils_1 = require("./utils");
 
 // Play the full animated entrance once per app launch; secondary windows use the quick loader.
 let hasPlayedStartupIntro = false;
+let presetIpcRegistered = false;
 let replyChimeWatcherStarted = false;
+
+function ensurePendingPresetIpc() {
+    if (presetIpcRegistered) return;
+    presetIpcRegistered = true;
+    try {
+        if (!electron_1.ipcMain || typeof electron_1.ipcMain.handle !== "function") return;
+        try { electron_1.ipcMain.removeHandler?.("agy-custom-splash:consume-pending-preset"); } catch (_) {}
+        electron_1.ipcMain.handle("agy-custom-splash:consume-pending-preset", () => {
+            try {
+                const userData = electron_1.app.getPath("userData");
+                const pendingPath = path.join(userData, "agy_studio_pending_preset.json");
+                if (!fs.existsSync(pendingPath)) return null;
+                const raw = fs.readFileSync(pendingPath, "utf8");
+                try { fs.unlinkSync(pendingPath); } catch (_) {}
+                const parsed = JSON.parse(raw);
+                return parsed && typeof parsed === "object" ? parsed : null;
+            }
+            catch (_) {
+                return null;
+            }
+        });
+    }
+    catch (_) {}
+}
+ensurePendingPresetIpc();
 
 const REPLY_CHIME_MIN_CHARS = 200;
 const REPLY_CHIME_COOLDOWN_MS = 3500;

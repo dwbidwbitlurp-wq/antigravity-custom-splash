@@ -28,14 +28,21 @@ Check if `node` is on `PATH`. If not, Antigravity itself acts as Node with `ELEC
 
 ### 1. Install or Update
 
-Run `scripts/install.js`:
+Run `scripts/install.js` (or `scripts/install.js --with-preset` if the user wants the exact author visual preset for Rudex applied as well):
 - `STATUS=ACTIVATED`: Custom splash & Winter Atmosphere are installed and ready; ask the user to restart Antigravity once.
 - `STATUS=LOCKED_NEEDS_ACTIVATOR`: Give the user a clickable `file://` link to `ACTIVATOR_PATH`.
 
-### 2. Check Status
+### 2. Apply or Restore Author Rudex Preset (Optional)
+
+- Apply exact visual preset (also adds `"Winter Dark Claude"` and backs up the user's previous setup as `"Мой прежний стиль"` inside Rudex Studio -> Presets):
+  `node "<skill_dir>/../../scripts/apply-preset.js"`
+- Restore previous Rudex settings:
+  `node "<skill_dir>/../../scripts/apply-preset.js" --restore`
+
+### 3. Check Status
 
 Run `scripts/install.js --status`.
 
-### 3. Uninstall
+### 4. Uninstall
 
 Run `scripts/uninstall.js`.

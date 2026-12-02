@@ -24,6 +24,7 @@ function parseArgs(argv) {
     dryRun: argv.includes("--dry-run"),
     statusOnly: argv.includes("--status"),
     noSyncPlugin: argv.includes("--no-sync-plugin"),
+    withPreset: argv.includes("--with-preset"),
   };
 }
 
@@ -35,7 +36,7 @@ function syncPluginToGlobalConfig() {
       const src = path.join(REPO_ROOT, file);
       if (fs.existsSync(src)) fs.copyFileSync(src, path.join(targetDir, file));
     }
-    for (const dir of ["assets", "scripts", "skills"]) {
+    for (const dir of ["assets", "scripts", "skills", "presets"]) {
       const srcDir = path.join(REPO_ROOT, dir);
       if (fs.existsSync(srcDir)) core.copyDirRecursiveSync(srcDir, path.join(targetDir, dir));
     }
@@ -45,6 +46,7 @@ function syncPluginToGlobalConfig() {
     for (const rel of [
       "scripts/hook-runner.sh",
       "scripts/apply.js",
+      "scripts/apply-preset.js",
       "scripts/install.js",
       "scripts/uninstall.js",
       "scripts/custom-splash-hook.js",
@@ -177,6 +179,15 @@ function run() {
 
   const activeAssetsDir = core.resolveAssetsDir(path.join(installedPluginDir, "assets")) || assetsDir;
   core.syncUserDataMirror(activeAssetsDir);
+  if (opts.withPreset) {
+    try {
+      const presetMod = require("./apply-preset.js");
+      const presetRes = presetMod.applyPreset({});
+      console.log(`PRESET_STATUS=${presetRes.status}`);
+    } catch (err) {
+      console.log(`PRESET_STATUS=ERROR:${err && err.message ? err.message : "unknown"}`);
+    }
+  }
   const distInApp = path.join(info.appDir, "dist");
   // Case A: resources/app already unpacked and active (e.g. with Rudex or prior standalone install)
   if (!fs.existsSync(info.asarPath) && fs.existsSync(path.join(distInApp, "preload.js"))) {

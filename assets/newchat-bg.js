@@ -2482,8 +2482,25 @@
     } catch (_) {}
   }
 
+  function applyPendingPresetIfAny() {
+    if (window.__AGY_NEWCHAT_BG_PREVIEW__) return;
+    try {
+      const ipc = getIpcRenderer();
+      if (!ipc || typeof ipc.invoke !== 'function') return;
+      ipc.invoke('agy-custom-splash:consume-pending-preset').then((patch) => {
+        if (patch && typeof patch === 'object') {
+          return ipc.invoke('agy-studio:save-settings', patch).then(() => {
+            try { ipc.invoke('agy-studio:sync-titlebar-overlay', { appearance: patch.appearance }).catch(() => {}); } catch (_) {}
+            window.setTimeout(() => refreshState(), 250);
+          });
+        }
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
   function boot() {
     initReplyChime();
+    applyPendingPresetIfAny();
     refreshState();
     try {
       const root = document.querySelector('#root, #app') || document.body;

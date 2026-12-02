@@ -1080,7 +1080,7 @@
         'width:0',
         'height:0',
         'pointer-events:none',
-        'z-index:3',
+        'z-index:31',
         'display:none',
       ].join(';');
       document.body.appendChild(headerSeamEl);

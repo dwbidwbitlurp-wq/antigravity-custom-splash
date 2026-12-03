@@ -91,16 +91,15 @@ function mergePresetIntoSettings(existing, patch) {
   if (Array.isArray(patch.customLabels)) {
     next.customLabels = JSON.parse(JSON.stringify(patch.customLabels));
   }
-  if (patch.liveEditInline && typeof patch.liveEditInline === "object") {
-    next.liveEditInline = Object.assign({}, next.liveEditInline || {}, patch.liveEditInline);
+  for (const objKey of ["liveEditInline", "limitsWidget", "miniFields", "keybindings", "quotaAutomation", "optimization", "pcControl"]) {
+    if (patch[objKey] && typeof patch[objKey] === "object") {
+      next[objKey] = Object.assign({}, next[objKey] || {}, patch[objKey]);
+    }
   }
-  if (patch.limitsWidget && typeof patch.limitsWidget === "object") {
-    next.limitsWidget = Object.assign({}, next.limitsWidget || {}, patch.limitsWidget);
-  }
-  if (patch.miniFields && typeof patch.miniFields === "object") {
-    next.miniFields = Object.assign({}, next.miniFields || {}, patch.miniFields);
-  }
-  for (const scalarKey of ["panelEnabled", "pinned", "viewMode", "layoutMode", "dockPosition", "showMiniTps", "zenMode"]) {
+  for (const scalarKey of [
+    "panelEnabled", "pinned", "viewMode", "layoutMode", "dockPosition", "showMiniTps", "zenMode",
+    "thinkingInRussian", "workLogInRussian", "composerDraftsEnabled", "inputHistoryEnabled", "trackHistory", "autoCheckUpdates",
+  ]) {
     if (patch[scalarKey] !== undefined) next[scalarKey] = patch[scalarKey];
   }
 
@@ -139,6 +138,10 @@ function applyPreset(options = {}) {
       liveEditInline: parsedBackup.liveEditInline,
       limitsWidget: parsedBackup.limitsWidget,
       miniFields: parsedBackup.miniFields,
+      keybindings: parsedBackup.keybindings,
+      quotaAutomation: parsedBackup.quotaAutomation,
+      optimization: parsedBackup.optimization,
+      pcControl: parsedBackup.pcControl,
       panelEnabled: parsedBackup.panelEnabled,
       pinned: parsedBackup.pinned,
       viewMode: parsedBackup.viewMode,
@@ -146,6 +149,12 @@ function applyPreset(options = {}) {
       dockPosition: parsedBackup.dockPosition,
       showMiniTps: parsedBackup.showMiniTps,
       zenMode: parsedBackup.zenMode,
+      thinkingInRussian: parsedBackup.thinkingInRussian,
+      workLogInRussian: parsedBackup.workLogInRussian,
+      composerDraftsEnabled: parsedBackup.composerDraftsEnabled,
+      inputHistoryEnabled: parsedBackup.inputHistoryEnabled,
+      trackHistory: parsedBackup.trackHistory,
+      autoCheckUpdates: parsedBackup.autoCheckUpdates,
       settingsPresets: Array.isArray(parsedBackup.settingsPresets) ? parsedBackup.settingsPresets : [],
       activeSettingsPresetId: parsedBackup.activeSettingsPresetId || "",
     };
@@ -183,6 +192,10 @@ function applyPreset(options = {}) {
     liveEditInline: merged.liveEditInline,
     limitsWidget: merged.limitsWidget,
     miniFields: merged.miniFields,
+    keybindings: merged.keybindings,
+    quotaAutomation: merged.quotaAutomation,
+    optimization: merged.optimization,
+    pcControl: merged.pcControl,
     panelEnabled: merged.panelEnabled,
     pinned: merged.pinned,
     viewMode: merged.viewMode,
@@ -190,6 +203,12 @@ function applyPreset(options = {}) {
     dockPosition: merged.dockPosition,
     showMiniTps: merged.showMiniTps,
     zenMode: merged.zenMode,
+    thinkingInRussian: merged.thinkingInRussian,
+    workLogInRussian: merged.workLogInRussian,
+    composerDraftsEnabled: merged.composerDraftsEnabled,
+    inputHistoryEnabled: merged.inputHistoryEnabled,
+    trackHistory: merged.trackHistory,
+    autoCheckUpdates: merged.autoCheckUpdates,
     settingsPresets: merged.settingsPresets,
     activeSettingsPresetId: merged.activeSettingsPresetId,
   };

@@ -847,7 +847,7 @@
       '  background-color: transparent !important;',
       '  background-image: none !important;',
       '}',
-      '/* Seamless top window menubar: transparent over winter aurora on New Chat, exact chat-canvas color match in active chats */',
+      '/* Seamless top window menubar: transparent over winter aurora on New Chat, crisp borderless native/Rudex color in active chats */',
       'html[data-agy-winter-newchat="1"] body [data-rudex-bg-header="1"]' + S3 + ',',
       'html[data-agy-winter-newchat="1"] body [data-agy-top-bar="1"]' + S3 + ' {',
       '  background-color: transparent !important;',
@@ -857,8 +857,6 @@
       '}',
       'html:not([data-agy-winter-newchat="1"]) body [data-rudex-bg-header="1"]' + S3 + ',',
       'html:not([data-agy-winter-newchat="1"]) body [data-agy-top-bar="1"]' + S3 + ' {',
-      '  background-color: var(--bg-canvas, var(--agy-chat-canvas-bg, var(--background))) !important;',
-      '  background-image: none !important;',
       '  border-bottom-color: transparent !important;',
       '}',
       '/* Telegram-style compact muted double-check receipt ("✓✓ учтено") for Rudex live edits (zero DOM conflict) */',
@@ -1278,9 +1276,9 @@
           return;
         }
 
-        const row1Bg = chatCanvasBg
-          || sampleRowBgAtY(vw, clamp(Math.round(row1H * 0.5), 6, 30), vw - 140)
-          || (isLightMode ? '#f5f4f0' : '#191919');
+        const row1Bg = sampleRowBgAtY(vw, clamp(Math.round(row1H * 0.5), 6, 30), vw - 140)
+          || chatCanvasBg
+          || (isLightMode ? '#f5f4f0' : '#1f1f1f');
         const bridgeRight = hasHtmlCloseBtn ? Math.floor(htmlWinCtrlMinLeft) : vw;
         const bridgeLeft = Math.max(0, bridgeRight - 150);
         const bridgeW = bridgeRight - bridgeLeft;
@@ -1331,7 +1329,7 @@
         return;
       }
 
-      let barBg = chatCanvasBg || sampleRowBgAtY(vw, clamp(Math.round(barH * 0.5), 6, 44), row1RightBtnRect.left);
+      let barBg = sampleRowBgAtY(vw, clamp(Math.round(barH * 0.5), 6, 44), row1RightBtnRect.left) || chatCanvasBg;
       if (!barBg) {
         barBg = isLightMode ? '#f5f4f0' : '#191919';
       }

@@ -1256,9 +1256,30 @@
   let currentNavShiftPx = 0;
   const MENUBAR_LABEL_RE = /^(?:antigravity|file|файл|edit|правка|workspace|рабочая область|view|вид|window|окно|help|справка)$/i;
 
-  function syncCompactLogoMenu(vw, allBtns, hasHtmlCloseBtn) {
+  function syncCompactLogoMenu(vw, allBtns, hasHtmlCloseBtn, htmlWinCtrlMinLeft, htmlWinCtrlSet) {
     if (IS_MAC || window.__AGY_NEWCHAT_BG_PREVIEW__) return false;
     try {
+      const winCtrlList = htmlWinCtrlSet ? Array.from(htmlWinCtrlSet) : [];
+      const hasStaticWinCtrlInside = (el) => {
+        if (!el || winCtrlList.length === 0) return false;
+        for (let wi = 0; wi < winCtrlList.length; wi++) {
+          const w = winCtrlList[wi];
+          if (!el.contains(w)) continue;
+          let isOutOfFlow = false;
+          for (let k = w; k && k !== el; k = k.parentElement) {
+            try {
+              const p = window.getComputedStyle(k).position || '';
+              if (p === 'absolute' || p === 'fixed') {
+                isOutOfFlow = true;
+                break;
+              }
+            } catch (_) {}
+          }
+          if (!isOutOfFlow) return true;
+        }
+        return false;
+      };
+
       // 1) Find or reuse the top text menubar row ("Antigravity", "Рабочая область", "Вид", "Окно", etc.)
       let menubarRow = document.querySelector('[data-agy-menubar-row="1"]');
       if (!menubarRow || !document.body.contains(menubarRow)) {
@@ -1268,6 +1289,7 @@
         for (let i = 0; i < candidates.length; i++) {
           const el = candidates[i];
           if (!el || el.id === 'agy-compact-logo-menu-btn' || isOwnOverlayNode(el) || isInsideProtectedUi(el)) continue;
+          if (htmlWinCtrlSet && htmlWinCtrlSet.has(el)) continue;
           if (el.children && el.children.length > 2) continue;
           const r = el.getBoundingClientRect();
           if (!r || r.width < 12 || r.width > 180 || r.height < 10 || r.height > 40) continue;
@@ -1278,10 +1300,11 @@
           }
         }
         if (menuItems.length >= 2) {
-          // Walk up from first menu item to find the full-width top menubar row (height <= 42, width >= vw * 0.5)
+          // Walk up from first menu item to find the top menubar row (stopping before any ancestor holding non-absolute window controls — ❐ ×!)
           let cur = menuItems[0].parentElement;
           let best = cur;
           for (let d = 0; cur && d < 6 && cur !== document.body; d++, cur = cur.parentElement) {
+            if (hasStaticWinCtrlInside(cur)) break;
             const cr = cur.getBoundingClientRect();
             if (cr && cr.top <= 4 && cr.height >= 16 && cr.height <= 44 && cr.width >= vw * 0.45) {
               best = cur;
@@ -1300,10 +1323,16 @@
         return false;
       }
 
-      // 2) Set DPI-accurate right padding for the single-row top bar so right chat icons ([⋮][=][|]) sit cleanly left of — ❐ × with ZERO oscillation!
+      // 2) Compute exact width of — ❐ × (whether HTML customWindowControls OR Electron native titleBarOverlay!)
+      // Always reserve this width when menubarRow is collapsed so Row 2 ([⋮][=][|]) NEVER overlaps — ❐ ×!
       const dpr = Math.max(1, window.devicePixelRatio || 1);
-      let winCtrlPadPx = hasHtmlCloseBtn ? 0 : (Math.round(140 / dpr) + 12);
-      if (!hasHtmlCloseBtn) {
+      const minWinCtrlPad = Math.round(140 / dpr) + 12;
+      let winCtrlPadPx = minWinCtrlPad;
+      if (hasHtmlCloseBtn && htmlWinCtrlMinLeft < vw - 30) {
+        const measuredHtmlPad = Math.round(vw - htmlWinCtrlMinLeft) + 10;
+        const winCtrlCount = htmlWinCtrlSet ? htmlWinCtrlSet.size : 0;
+        winCtrlPadPx = clamp(winCtrlCount >= 3 ? measuredHtmlPad : Math.max(measuredHtmlPad, minWinCtrlPad), 108, 220);
+      } else {
         try {
           const wco = navigator && navigator.windowControlsOverlay;
           if (wco && wco.visible && typeof wco.getTitlebarAreaRect === 'function') {
@@ -1311,7 +1340,7 @@
             if (ar && ar.width > 120) {
               const overlayRightW = Math.round(vw - (ar.x + ar.width));
               if (overlayRightW >= 80 && overlayRightW <= 200) {
-                winCtrlPadPx = overlayRightW + 8;
+                winCtrlPadPx = overlayRightW + 10;
               }
             }
           }
@@ -1329,6 +1358,7 @@
         for (let i = 0; i < btnList.length; i++) {
           const b = btnList[i];
           if (!b || b.id === 'agy-compact-logo-menu-btn' || isOwnOverlayNode(b) || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
+          if (htmlWinCtrlSet && htmlWinCtrlSet.has(b)) continue;
           if (menubarRow.contains(b)) continue;
           const leftSide = b.closest && b.closest('aside, [data-testid="sidebar"], [data-rudex-bg-sidebar="1"]');
           if (leftSide) {
@@ -1336,16 +1366,16 @@
             if (!lsr || lsr.left < vw * 0.45) continue;
           }
           const br = b.getBoundingClientRect();
-          if (br.top >= -2 && br.bottom <= 64 && br.right >= vw - 380 && br.left >= Math.max(140, vw - 420) && br.width >= 14 && br.width <= 64 && br.height >= 14 && br.height <= 48) {
+          if (br.top >= -2 && br.bottom <= 78 && br.right >= vw - 380 && br.left >= Math.max(140, vw - 420) && br.width >= 14 && br.width <= 64 && br.height >= 14 && br.height <= 48) {
             topRightBtns.push(b);
           }
         }
 
-        // 2a) Invariant DOM-ancestry right-slot positioning (maps ALL top-right buttons to their shallow <= 64px ancestors — NEVER ping-pongs!)
+        // 2a) Invariant DOM-ancestry right-slot positioning (maps ALL top-right buttons to their shallow <= 64px ancestors — NEVER ping-pongs and NEVER touches HTML — ❐ ×!)
         let wideBar = null;
         const cornerSlots = [];
         const absCornerSet = new Set();
-        if (!hasHtmlCloseBtn && topRightBtns.length > 0) {
+        if (topRightBtns.length > 0) {
           const rawSlots = [];
           for (let i = 0; i < topRightBtns.length; i++) {
             const btnEl = topRightBtns[i];
@@ -1353,6 +1383,7 @@
             let highestShallow = null;
             let stoppedAtAbs = false;
             for (let d = 0; cur && d < 9 && cur !== document.body && cur !== menubarRow; d++, cur = cur.parentElement) {
+              if (hasStaticWinCtrlInside(cur)) break;
               const pr = cur.getBoundingClientRect();
               if (pr && pr.top <= 18 && pr.height >= 16 && pr.height <= 64) {
                 highestShallow = cur;
@@ -1419,20 +1450,16 @@
               cornerSlots[i].setAttribute('data-agy-win-ctrl-corner', '1');
             }
           }
-          // Clean up only detached or no-longer-top-right stale attributes (never ping-pong active ones!)
+          // Clean up any element that is no longer the active wideBar / cornerSlots (deterministic, zero stale state from pre-collapse ticks)
           const allPads = document.querySelectorAll('[data-agy-win-ctrl-pad]');
           for (let i = 0; i < allPads.length; i++) {
             const el = allPads[i];
-            if (el === wideBar) continue;
-            const r = el.getBoundingClientRect();
-            if (!r || r.height > 68 || r.top > 28 || r.right < vw - 340) el.removeAttribute('data-agy-win-ctrl-pad');
+            if (el !== wideBar) el.removeAttribute('data-agy-win-ctrl-pad');
           }
           const allCorners = document.querySelectorAll('[data-agy-win-ctrl-corner]');
           for (let i = 0; i < allCorners.length; i++) {
             const el = allCorners[i];
-            if (cornerSlots.indexOf(el) !== -1) continue;
-            const r = el.getBoundingClientRect();
-            if (!r || r.height > 68 || r.top > 28 || r.right < vw - 340) el.removeAttribute('data-agy-win-ctrl-corner');
+            if (cornerSlots.indexOf(el) === -1) el.removeAttribute('data-agy-win-ctrl-corner');
           }
         }
 
@@ -1476,6 +1503,7 @@
         const markCleanTopEl = (el, forceClean) => {
           if (!el || el === document.body || el === document.documentElement || el === menubarRow || el === wideBar) return;
           if (isOwnOverlayNode(el) || isInsideProtectedUi(el) || isColoredCta(el)) return;
+          if (htmlWinCtrlSet && (htmlWinCtrlSet.has(el) || winCtrlList.some((w) => el.contains(w) || w.contains(el)))) return;
           const tag = String(el.tagName || '').toUpperCase();
           if (tag === 'SVG' || tag === 'PATH' || tag === 'HEADER' || tag === 'MAIN' || tag === 'ASIDE') return;
           const isBtnEl = tag === 'BUTTON' || el.getAttribute('role') === 'button';
@@ -1636,30 +1664,64 @@
     try {
       const vw = window.innerWidth || 1280;
 
-      // 1) Detect if HTML custom close/window buttons exist at extreme top-right edge (Insiders only — NEVER mistake [|] side-panel toggle for Close!)
+      // 1) Detect HTML custom window controls (— ❐ × when enable-custom-window-controls is enabled, NEVER mistaking [|] side-panel toggle!)
       const btns = document.querySelectorAll('button, [role="button"]');
+      const htmlWinCtrlSet = new Set();
       let hasHtmlCloseBtn = false;
       let htmlWinCtrlMinLeft = vw;
+      const isWinCtrlButtonLabel = (el) => {
+        const lbl = (
+          (el.getAttribute('aria-label') || '') + ' ' +
+          (el.getAttribute('title') || '') + ' ' +
+          (el.getAttribute('data-testid') || '') + ' ' +
+          (el.id || '') + ' ' +
+          (typeof el.className === 'string' ? el.className : '')
+        ).toLowerCase();
+        if (/\b(panel|sidebar|drawer|tab|tabs|split|chat|conversation|terminal|editor|diff|preview|notification|menu|more|action|artifact|timeline|tool|card|modal|dialog|панел|боков|вкладк|чат|терминал|редактор|файл|список|артефакт)\b/.test(lbl)) {
+          return false;
+        }
+        return /\b(minimi[sz]e|maximi[sz]e|unmaximi[sz]e|restore|close|window-control|caption-button|titlebar-close|свернуть|развернуть|восстановить|закрыть)\b/.test(lbl);
+      };
       for (let i = 0; i < btns.length; i++) {
         const b = btns[i];
         if (!b || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
         const br = b.getBoundingClientRect();
-        if (br.top <= 8 && br.bottom <= 52 && br.right >= vw - 8 && br.width >= 24 && br.width <= 70) {
-          const lbl = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.getAttribute('data-testid') || '')).toLowerCase();
-          if (/\b(close|закрыть)\b/.test(lbl) && !/(panel|sidebar|drawer|tab|chat|панел|боков|вкладк)/.test(lbl)) {
-            hasHtmlCloseBtn = true;
+        if (br.top >= -2 && br.top <= 48 && br.bottom <= 84 && br.right >= vw - 195 && br.left >= vw - 205 && br.width >= 20 && br.width <= 72) {
+          if (isWinCtrlButtonLabel(b)) {
+            htmlWinCtrlSet.add(b);
+            if (br.right >= vw - 14) hasHtmlCloseBtn = true;
           }
         }
       }
-      if (hasHtmlCloseBtn) {
-        for (let i = 0; i < btns.length; i++) {
-          const b = btns[i];
-          if (!b || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
-          const br = b.getBoundingClientRect();
-          if (br.top <= 8 && br.bottom <= 52 && br.right >= vw - 155 && br.left >= vw - 165) {
-            if (br.left < htmlWinCtrlMinLeft) htmlWinCtrlMinLeft = br.left;
+      if (htmlWinCtrlSet.size > 0) {
+        // Expand within immediate small <= 205px window-control container (captures sibling — / ❐ even if only × had a close label)
+        const seedCtrls = Array.from(htmlWinCtrlSet);
+        for (let si = 0; si < seedCtrls.length; si++) {
+          let p = seedCtrls[si].parentElement;
+          for (let d = 0; p && d < 4 && p !== document.body; d++, p = p.parentElement) {
+            const pr = p.getBoundingClientRect();
+            if (!pr || pr.top > 48 || pr.height > 52 || pr.width > 205 || pr.right < vw - 14) break;
+            const innerBtns = p.querySelectorAll('button, [role="button"]');
+            if (innerBtns.length >= 2 && innerBtns.length <= 3) {
+              let hasActionBtn = false;
+              for (let k = 0; k < innerBtns.length; k++) {
+                const lbl = ((innerBtns[k].getAttribute('aria-label') || '') + ' ' + (innerBtns[k].getAttribute('title') || '') + ' ' + (innerBtns[k].getAttribute('data-testid') || '')).toLowerCase();
+                if (/(panel|sidebar|menu|more|artifact|tab|панел|боков|артефакт)/.test(lbl)) {
+                  hasActionBtn = true;
+                  break;
+                }
+              }
+              if (!hasActionBtn) {
+                for (let k = 0; k < innerBtns.length; k++) htmlWinCtrlSet.add(innerBtns[k]);
+              }
+            }
           }
         }
+        hasHtmlCloseBtn = true;
+        htmlWinCtrlSet.forEach((b) => {
+          const br = b.getBoundingClientRect();
+          if (br && br.width > 0 && br.left < htmlWinCtrlMinLeft) htmlWinCtrlMinLeft = br.left;
+        });
       }
 
       // 2) Detect Row 1 (y <= 20) vs Two-Row layout (Row 1 = thin top window/tab bar ~27-32px, Row 2 = chat actions [⋮][=][|] at y >= 24)
@@ -1730,7 +1792,7 @@
         document.documentElement.style.setProperty('--agy-chat-canvas-bg', chatCanvasBg);
       }
 
-      const hasCollapsedMenubar = syncCompactLogoMenu(vw, btns, hasHtmlCloseBtn);
+      const hasCollapsedMenubar = syncCompactLogoMenu(vw, btns, hasHtmlCloseBtn, htmlWinCtrlMinLeft, htmlWinCtrlSet);
 
       const isTransparentNewChatBar = Boolean(targetNewChat && atmosphereMode === 'full');
       const isTwoRowHeader = !hasCollapsedMenubar && !row1RightBtnRect && (row2MinTop < Infinity || (topStripBottom >= 22 && topStripBottom <= 36));

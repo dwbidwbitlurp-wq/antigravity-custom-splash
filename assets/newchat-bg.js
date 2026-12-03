@@ -8,6 +8,7 @@
   const HOST_ID = 'agy-newchat-code-bg-host';
   const GARLAND_ID = 'agy-winter-garland-host';
   const HEADER_SEAM_ID = 'agy-header-seam-bridge';
+  const DRAG_STRIP_ID = 'agy-window-drag-strip';
   const UI_STYLE_ID = 'agy-winter-ui-style';
   const STORAGE_KEY = 'agy_winter_atmosphere_mode';
 
@@ -647,6 +648,7 @@
   let garlandCanvas = null;
   let garlandCtx = null;
   let headerSeamEl = null;
+  let dragStripEl = null;
 
   let initialized = false;
   let isLightMode = false;
@@ -888,6 +890,16 @@
       'html:not([data-agy-menubar-open="1"]) body [data-agy-win-ctrl-shift="1"]' + S4 + ' {',
       '  translate: calc(-1 * var(--agy-win-ctrl-shift, 0px)) 0 !important;',
       '  transition-property: background-color, border-color, color, opacity !important;',
+      '}',
+      '/* Restore window drag region on visible top bars when text menubar is collapsed */',
+      'html[data-agy-compact-drag="1"]:not([data-agy-menubar-open="1"]) body [data-agy-drag-bar="1"]' + S3 + ' {',
+      '  -webkit-app-region: drag !important;',
+      '  app-region: drag !important;',
+      '}',
+      'html[data-agy-compact-drag="1"]:not([data-agy-menubar-open="1"]) body [data-agy-drag-bar="1"]' + S3 + ' :is(button, a, input, textarea, select, [role="button"], [role="menuitem"], [role="tab"], [role="combobox"], [role="switch"], [role="checkbox"], [contenteditable="true"], [tabindex]:not([tabindex="-1"]), [data-agy-win-ctrl-btn="1"], #agy-compact-logo-menu-btn),',
+      'html[data-agy-compact-drag="1"]:not([data-agy-menubar-open="1"]) body [data-agy-win-ctrl-btn="1"]' + S3 + ' {',
+      '  -webkit-app-region: no-drag !important;',
+      '  app-region: no-drag !important;',
       '}',
       '/* Strip dark native background boxes behind top-row icons (e.g. [|] side-panel button at y < 10px where Rudex stops scanning; 4-ID specificity beats Rudex (3,1,1)) */',
       'html body [data-agy-clean-top-btn="wrap"]' + S4 + ',',
@@ -1185,6 +1197,27 @@
       ].join(';');
       document.body.appendChild(headerSeamEl);
     }
+
+    if (!IS_MAC && (!dragStripEl || !document.body.contains(dragStripEl))) {
+      dragStripEl = document.createElement('div');
+      dragStripEl.id = DRAG_STRIP_ID;
+      dragStripEl.setAttribute('data-rudex-ignore', '1');
+      dragStripEl.setAttribute('aria-hidden', 'true');
+      dragStripEl.style.cssText = [
+        'position:fixed',
+        'top:0',
+        'left:0',
+        'width:0',
+        'height:32px',
+        'pointer-events:auto',
+        'background:transparent',
+        'z-index:25',
+        '-webkit-app-region:drag',
+        'app-region:drag',
+        'display:none',
+      ].join(';');
+      document.body.appendChild(dragStripEl);
+    }
   }
 
   function parseOpaqueBg(el) {
@@ -1203,9 +1236,9 @@
   function isOwnOverlayNode(el) {
     if (!el || el.nodeType !== 1) return false;
     const id = el.id || '';
-    if (id === HOST_ID || id === GARLAND_ID || id === HEADER_SEAM_ID || id === 'rudex-studio-host') return true;
+    if (id === HOST_ID || id === GARLAND_ID || id === HEADER_SEAM_ID || id === DRAG_STRIP_ID || id === 'rudex-studio-host') return true;
     try {
-      if (el.closest && el.closest('#' + HOST_ID + ', #' + GARLAND_ID + ', #' + HEADER_SEAM_ID + ', #rudex-studio-host')) return true;
+      if (el.closest && el.closest('#' + HOST_ID + ', #' + GARLAND_ID + ', #' + HEADER_SEAM_ID + ', #' + DRAG_STRIP_ID + ', #rudex-studio-host')) return true;
     } catch (_) {}
     return false;
   }
@@ -1255,6 +1288,156 @@
   let currentNavShiftPx = 0;
   let currentRightShiftPx = 0;
   const MENUBAR_LABEL_RE = /^(?:antigravity|file|файл|edit|правка|workspace|рабочая область|view|вид|window|окно|help|справка)$/i;
+
+  function clearCompactDragZones() {
+    try {
+      if (document.documentElement) {
+        document.documentElement.removeAttribute('data-agy-compact-drag');
+      }
+      const prev = document.querySelectorAll('[data-agy-drag-bar]');
+      for (let i = 0; i < prev.length; i++) {
+        prev[i].removeAttribute('data-agy-drag-bar');
+      }
+      if (dragStripEl) {
+        dragStripEl.style.display = 'none';
+      }
+    } catch (_) {}
+  }
+
+  function syncCompactDragZones(vw, menubarRow, navRow, safeRightLimit, isMenubarExpanded) {
+    try {
+      if (document.documentElement) {
+        document.documentElement.setAttribute('data-agy-compact-drag', '1');
+      }
+
+      const dragBars = new Set();
+      if (navRow) {
+        let cur = navRow;
+        let widest = null;
+        let widestW = 0;
+        for (let d = 0; cur && d < 4 && cur !== document.body && cur !== menubarRow; d++, cur = cur.parentElement) {
+          const tag = String(cur.tagName || '').toUpperCase();
+          if (tag === 'ASIDE' || tag === 'MAIN' || cur.getAttribute('data-testid') === 'sidebar' || cur.getAttribute('data-rudex-bg-sidebar') === '1') {
+            break;
+          }
+          const r = cur.getBoundingClientRect();
+          if (!r || r.top > 10 || r.height < 20 || r.height > 60) break;
+          if (r.width >= widestW) {
+            widestW = r.width;
+            widest = cur;
+          }
+        }
+        if (widest) dragBars.add(widest);
+      }
+
+      if (typeof document.elementsFromPoint === 'function') {
+        const probeXs = [Math.round(vw * 0.25), Math.round(vw * 0.50), Math.round(vw * 0.72)];
+        for (let pi = 0; pi < probeXs.length; pi++) {
+          const stack = document.elementsFromPoint(probeXs[pi], 10);
+          for (let i = 0; i < stack.length; i++) {
+            const el = stack[i];
+            if (!el || isOwnOverlayNode(el) || isInsideProtectedUi(el)) continue;
+            if (menubarRow && (el === menubarRow || menubarRow.contains(el))) continue;
+            const tag = String(el.tagName || '').toUpperCase();
+            if (tag === 'BODY' || tag === 'HTML' || tag === 'MAIN' || tag === 'ASIDE') continue;
+            if (el.closest && el.closest('button, a, input, [role="button"], [role="menu"]')) continue;
+            const r = el.getBoundingClientRect();
+            if (r && r.top <= 12 && r.bottom >= 22 && r.height >= 20 && r.height <= 64 && r.width >= 160) {
+              dragBars.add(el);
+            }
+          }
+        }
+      }
+
+      const prevBars = document.querySelectorAll('[data-agy-drag-bar]');
+      for (let i = 0; i < prevBars.length; i++) {
+        if (!dragBars.has(prevBars[i])) {
+          prevBars[i].removeAttribute('data-agy-drag-bar');
+        }
+      }
+      dragBars.forEach((el) => {
+        if (el.getAttribute('data-agy-drag-bar') !== '1') {
+          el.setAttribute('data-agy-drag-bar', '1');
+        }
+      });
+
+      if (!dragStripEl || isMenubarExpanded) {
+        if (dragStripEl) dragStripEl.style.display = 'none';
+        return;
+      }
+
+      const overlays = document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
+      for (let i = 0; i < overlays.length; i++) {
+        const ov = overlays[i];
+        if (!ov || !isElementVisible(ov)) continue;
+        const or = ov.getBoundingClientRect();
+        if (or && or.top < 72) {
+          dragStripEl.style.display = 'none';
+          return;
+        }
+      }
+
+      const occupied = [];
+      const interactiveEls = document.querySelectorAll(
+        'button, a, input, textarea, select, [role="button"], [role="menuitem"], [role="tab"], [role="combobox"], [role="switch"], [role="checkbox"], [tabindex]:not([tabindex="-1"])'
+      );
+      for (let i = 0; i < interactiveEls.length; i++) {
+        const el = interactiveEls[i];
+        if (!el || isOwnOverlayNode(el) || !isElementVisible(el)) continue;
+        if (menubarRow && menubarRow.contains(el)) continue;
+        const r = el.getBoundingClientRect();
+        if (r && r.top < 42 && r.bottom > 0 && r.width > 0 && r.height > 0) {
+          occupied.push([Math.max(0, r.left - 6), Math.min(vw, r.right + 6)]);
+        }
+      }
+
+      const limitRight = clamp(Math.round(safeRightLimit || vw), 0, vw);
+      occupied.push([Math.max(0, limitRight - 4), vw]);
+      if (stageRect && stageRect.left > 40) {
+        occupied.push([Math.max(0, stageRect.left - 10), Math.min(vw, stageRect.left + 10)]);
+      }
+
+      occupied.sort((a, b) => a[0] - b[0]);
+      const merged = [];
+      for (let i = 0; i < occupied.length; i++) {
+        const iv = occupied[i];
+        if (iv[1] <= iv[0]) continue;
+        if (merged.length === 0 || iv[0] > merged[merged.length - 1][1]) {
+          merged.push([iv[0], iv[1]]);
+        } else {
+          merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], iv[1]);
+        }
+      }
+
+      let cursorX = 0;
+      let bestL = 0;
+      let bestR = 0;
+      for (let i = 0; i < merged.length; i++) {
+        const ivStart = Math.min(merged[i][0], limitRight);
+        if (ivStart > cursorX && (ivStart - cursorX) > (bestR - bestL)) {
+          bestL = cursorX;
+          bestR = ivStart;
+        }
+        if (merged[i][1] > cursorX) {
+          cursorX = Math.min(merged[i][1], limitRight);
+        }
+        if (cursorX >= limitRight) break;
+      }
+      if (limitRight > cursorX && (limitRight - cursorX) > (bestR - bestL)) {
+        bestL = cursorX;
+        bestR = limitRight;
+      }
+
+      if (bestR - bestL >= 60) {
+        dragStripEl.style.left = Math.round(bestL) + 'px';
+        dragStripEl.style.width = Math.round(bestR - bestL) + 'px';
+        dragStripEl.style.height = '32px';
+        dragStripEl.style.display = 'block';
+      } else {
+        dragStripEl.style.display = 'none';
+      }
+    } catch (_) {}
+  }
 
   function syncCompactLogoMenu(vw, allBtns, hasHtmlCloseBtn, htmlWinCtrlMinLeft, htmlWinCtrlSet) {
     if (IS_MAC || window.__AGY_NEWCHAT_BG_PREVIEW__) return false;
@@ -1320,6 +1503,7 @@
       const existingBtn = document.getElementById('agy-compact-logo-menu-btn');
       if (!menubarRow) {
         if (existingBtn && existingBtn.parentElement) existingBtn.parentElement.removeChild(existingBtn);
+        clearCompactDragZones();
         return false;
       }
 
@@ -1538,7 +1722,10 @@
           }
         }
       }
-      if (!leftmostNavBtn || !leftmostNavBtn.parentElement) return true;
+      if (!leftmostNavBtn || !leftmostNavBtn.parentElement) {
+        syncCompactDragZones(vw, menubarRow, null, safeRightLimit, isMenubarExpanded);
+        return true;
+      }
       let navRow = leftmostNavBtn.parentElement;
       for (let step = 0; step < 2 && navRow.querySelectorAll('button, [role="button"]').length < 2 && navRow.parentElement; step++) {
         const pr = navRow.parentElement.getBoundingClientRect();
@@ -1559,6 +1746,8 @@
           if (navWalk.getAttribute('data-agy-nav-overflow') !== '1') navWalk.setAttribute('data-agy-nav-overflow', '1');
         }
       }
+
+      syncCompactDragZones(vw, menubarRow, navRow, safeRightLimit, isMenubarExpanded);
 
       // Never duplicate if Antigravity already renders its native compact logo button here
       if (navRow.querySelector('[data-testid="app-icon-new-conversation-button"]')) {
@@ -3221,8 +3410,8 @@
         const mo = new MutationObserver((muts) => {
           for (let i = 0; i < muts.length; i++) {
             const t = muts[i].target;
-            if (t && (t === hostEl || t === garlandHostEl || t === headerSeamEl || (t.closest && (
-              t.closest('#' + HOST_ID) || t.closest('#' + GARLAND_ID) || t.closest('#' + HEADER_SEAM_ID) || t.closest('#rudex-studio-host')
+            if (t && (t === hostEl || t === garlandHostEl || t === headerSeamEl || t === dragStripEl || (t.closest && (
+              t.closest('#' + HOST_ID) || t.closest('#' + GARLAND_ID) || t.closest('#' + HEADER_SEAM_ID) || t.closest('#' + DRAG_STRIP_ID) || t.closest('#rudex-studio-host')
             )))) {
               continue;
             }

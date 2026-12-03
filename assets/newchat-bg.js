@@ -847,17 +847,63 @@
       '  background-color: transparent !important;',
       '  background-image: none !important;',
       '}',
-      '/* Seamless top window menubar: transparent over winter aurora on New Chat, crisp borderless native/Rudex color in active chats */',
+      '/* Seamless 2-zone top window bar: sidebar color (0..splitX) + transparent aurora on New Chat OR exact chat canvas color in active chats */',
       'html[data-agy-winter-newchat="1"] body [data-rudex-bg-header="1"]' + S3 + ',',
       'html[data-agy-winter-newchat="1"] body [data-agy-top-bar="1"]' + S3 + ' {',
       '  background-color: transparent !important;',
-      '  background-image: none !important;',
+      '  background-image: linear-gradient(to right, var(--agy-top-sidebar-bg, transparent) 0px, var(--agy-top-sidebar-bg, transparent) var(--agy-sidebar-split-x, 0px), transparent var(--agy-sidebar-split-x, 0px), transparent 100%) !important;',
       '  border-bottom-color: transparent !important;',
       '  box-shadow: none !important;',
       '}',
       'html:not([data-agy-winter-newchat="1"]) body [data-rudex-bg-header="1"]' + S3 + ',',
       'html:not([data-agy-winter-newchat="1"]) body [data-agy-top-bar="1"]' + S3 + ' {',
+      '  background-color: var(--agy-chat-canvas-bg, var(--bg-canvas, #191919)) !important;',
+      '  background-image: linear-gradient(to right, var(--agy-top-sidebar-bg, var(--sidebar-background, #1f1f1f)) 0px, var(--agy-top-sidebar-bg, var(--sidebar-background, #1f1f1f)) var(--agy-sidebar-split-x, 0px), var(--agy-chat-canvas-bg, var(--bg-canvas, #191919)) var(--agy-sidebar-split-x, 0px), var(--agy-chat-canvas-bg, var(--bg-canvas, #191919)) 100%) !important;',
       '  border-bottom-color: transparent !important;',
+      '  box-shadow: none !important;',
+      '}',
+      'html:not([data-agy-winter-newchat="1"]) body [data-agy-chat-hdr="1"]' + S3 + ' {',
+      '  background-color: var(--agy-chat-canvas-bg, var(--bg-canvas, #191919)) !important;',
+      '  background-image: none !important;',
+      '}',
+      '/* Hide cluttered text menubar ("Antigravity / Workspace / View / Window") unless toggled via compact A-logo button */',
+      'html:not([data-agy-menubar-open="1"]) body [data-agy-menubar-items="1"]' + S3 + ' {',
+      '  opacity: 0 !important;',
+      '  visibility: hidden !important;',
+      '  pointer-events: none !important;',
+      '}',
+      'html[data-agy-menubar-open="1"] body [data-agy-menubar-items="1"]' + S3 + ' {',
+      '  opacity: 1 !important;',
+      '  visibility: visible !important;',
+      '  pointer-events: auto !important;',
+      '}',
+      '#agy-compact-logo-menu-btn {',
+      '  display: inline-flex !important;',
+      '  align-items: center !important;',
+      '  justify-content: center !important;',
+      '  gap: 3px !important;',
+      '  height: 28px !important;',
+      '  padding: 0 6px !important;',
+      '  margin-right: 4px !important;',
+      '  border-radius: 6px !important;',
+      '  border: none !important;',
+      '  background: transparent !important;',
+      '  color: rgba(242, 243, 247, 0.90) !important;',
+      '  cursor: pointer !important;',
+      '  flex: 0 0 auto !important;',
+      '  -webkit-app-region: no-drag !important;',
+      '  transition: background-color 140ms ease, color 140ms ease !important;',
+      '}',
+      '#agy-compact-logo-menu-btn:hover {',
+      '  background: rgba(255, 255, 255, 0.08) !important;',
+      '  color: #ffffff !important;',
+      '}',
+      'html[data-agy-winter-light="1"] #agy-compact-logo-menu-btn {',
+      '  color: rgba(24, 26, 32, 0.88) !important;',
+      '}',
+      'html[data-agy-winter-light="1"] #agy-compact-logo-menu-btn:hover {',
+      '  background: rgba(0, 0, 0, 0.06) !important;',
+      '  color: #111216 !important;',
       '}',
       '/* Telegram-style compact muted double-check receipt ("✓✓ учтено") for Rudex live edits (zero DOM conflict) */',
       'html body [data-live-id] .rx-cb-meta .rx-cb-done' + S3 + ',',
@@ -1163,6 +1209,115 @@
     return bg;
   }
 
+  let compactMenuListenerWired = false;
+  const MENUBAR_LABEL_RE = /^(?:antigravity|file|файл|edit|правка|workspace|рабочая область|view|вид|window|окно|help|справка)$/i;
+
+  function syncCompactLogoMenu(vw, allBtns) {
+    if (IS_MAC || window.__AGY_NEWCHAT_BG_PREVIEW__) return;
+    try {
+      // 1) Find top-left text menubar items ("Antigravity", "Рабочая область", "Вид", "Окно", etc.)
+      const menuItems = [];
+      const candidates = document.querySelectorAll('button, [role="menuitem"], [role="button"], [role="menubar"] > *, header span, header div');
+      for (let i = 0; i < candidates.length; i++) {
+        const el = candidates[i];
+        if (!el || el.id === 'agy-compact-logo-menu-btn' || isOwnOverlayNode(el) || isInsideProtectedUi(el)) continue;
+        if (el.children && el.children.length > 2) continue;
+        const r = el.getBoundingClientRect();
+        if (!r || r.width < 12 || r.width > 180 || r.height < 10 || r.height > 40) continue;
+        if (r.top < -2 || r.top > 14 || r.bottom > 44 || r.left > 560) continue;
+        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (txt && MENUBAR_LABEL_RE.test(txt)) {
+          menuItems.push(el);
+        }
+      }
+
+      const existingBtn = document.getElementById('agy-compact-logo-menu-btn');
+      if (menuItems.length < 2) {
+        if (existingBtn && existingBtn.parentElement) existingBtn.parentElement.removeChild(existingBtn);
+        return;
+      }
+
+      // Mark each menu item so CSS hides them cleanly unless toggled open via compact A-logo button
+      for (let i = 0; i < menuItems.length; i++) {
+        if (menuItems[i].getAttribute('data-agy-menubar-items') !== '1') {
+          menuItems[i].setAttribute('data-agy-menubar-items', '1');
+        }
+      }
+
+      // 2) Find the left navigation button row ([|] ← → 🔍) and insert compact Antigravity A-logo button on the left!
+      let leftmostNavBtn = null;
+      let leftmostNavX = Infinity;
+      const btnList = allBtns || document.querySelectorAll('button, [role="button"]');
+      for (let i = 0; i < btnList.length; i++) {
+        const b = btnList[i];
+        if (!b || b.id === 'agy-compact-logo-menu-btn' || isOwnOverlayNode(b) || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
+        if (b.getAttribute('data-agy-menubar-items') === '1') continue;
+        const br = b.getBoundingClientRect();
+        if (br.top >= 18 && br.bottom <= 86 && br.left >= 0 && br.left <= 240 && br.width >= 16 && br.width <= 48 && br.height >= 16 && br.height <= 48) {
+          if (br.left < leftmostNavX) {
+            leftmostNavX = br.left;
+            leftmostNavBtn = b;
+          }
+        }
+      }
+      if (!leftmostNavBtn || !leftmostNavBtn.parentElement) return;
+      let navRow = leftmostNavBtn.parentElement;
+      if (navRow.querySelectorAll('button, [role="button"]').length < 2 && navRow.parentElement) {
+        const pr = navRow.parentElement.getBoundingClientRect();
+        if (pr && pr.height >= 20 && pr.height <= 56) navRow = navRow.parentElement;
+      }
+
+      // Never duplicate if Antigravity already renders its native compact logo button here
+      if (navRow.querySelector('[data-testid="app-icon-new-conversation-button"]')) {
+        if (existingBtn && existingBtn.parentElement) existingBtn.parentElement.removeChild(existingBtn);
+        return;
+      }
+
+      if (!existingBtn || existingBtn.parentElement !== navRow) {
+        const btn = existingBtn || document.createElement('button');
+        btn.id = 'agy-compact-logo-menu-btn';
+        btn.type = 'button';
+        btn.setAttribute('data-rudex-ignore', '1');
+        btn.setAttribute('aria-label', 'Antigravity Menu');
+        btn.setAttribute('title', 'Antigravity');
+        if (!existingBtn) {
+          btn.innerHTML =
+            '<svg width="17" height="17" viewBox="0 0 180 180" fill="none" aria-hidden="true">' +
+            '<path d="M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z" fill="currentColor"/>' +
+            '</svg>' +
+            '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true" style="opacity:0.72">' +
+            '<path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+            '</svg>';
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (!document.documentElement) return;
+            const isOpen = document.documentElement.getAttribute('data-agy-menubar-open') === '1';
+            if (isOpen) document.documentElement.removeAttribute('data-agy-menubar-open');
+            else document.documentElement.setAttribute('data-agy-menubar-open', '1');
+          });
+        }
+        navRow.insertBefore(btn, navRow.firstChild);
+      }
+
+      if (!compactMenuListenerWired) {
+        compactMenuListenerWired = true;
+        window.addEventListener('pointerdown', (ev) => {
+          if (!document.documentElement || document.documentElement.getAttribute('data-agy-menubar-open') !== '1') return;
+          const t = ev && ev.target;
+          if (t && t.closest && (t.closest('#agy-compact-logo-menu-btn') || t.closest('[data-agy-menubar-items="1"]') || t.closest('[role="menu"]'))) {
+            return;
+          }
+          document.documentElement.removeAttribute('data-agy-menubar-open');
+        }, { capture: true, passive: true });
+        window.addEventListener('keydown', (ev) => {
+          if (ev && ev.key === 'Escape' && document.documentElement) {
+            document.documentElement.removeAttribute('data-agy-menubar-open');
+          }
+        }, { capture: true, passive: true });
+      }
+    } catch (_) {}
+  }
+
   function syncHeaderSeamBridge() {
     if (IS_MAC || !headerSeamEl || window.__AGY_NEWCHAT_BG_PREVIEW__) return;
     try {
@@ -1259,8 +1414,11 @@
         document.documentElement.style.setProperty('--agy-chat-canvas-bg', chatCanvasBg);
       }
 
+      syncCompactLogoMenu(vw, btns);
+
       const isTransparentNewChatBar = Boolean(targetNewChat && atmosphereMode === 'full');
       const isTwoRowHeader = !row1RightBtnRect && (row2MinTop < Infinity || (topStripBottom >= 22 && topStripBottom <= 36));
+      const splitX = stageRect && stageRect.left > 40 ? stageRect.left : 0;
 
       if (isTwoRowHeader) {
         // Two-row layout: keep native titleBarOverlay strictly inside Row 1 (never overhanging Row 2 buttons!)
@@ -1271,16 +1429,43 @@
         row1H = clamp(row1H, 24, 36);
         syncNativeTitleBarChrome(row1H);
 
+        // Tag Row 2 chat header (strictly to the right of sidebar) so its color matches chatCanvasBg 1-to-1!
+        const detectedChatHdrs = new Set();
+        if (!isTransparentNewChatBar && typeof document.elementsFromPoint === 'function') {
+          const sampleX = Math.round(Math.min(vw - 60, Math.max(splitX + 120, vw * 0.55)));
+          const sampleY = row1H + 16;
+          const r2Stack = document.elementsFromPoint(sampleX, sampleY);
+          for (let i = 0; i < r2Stack.length; i++) {
+            const el = r2Stack[i];
+            if (!el || isOwnOverlayNode(el) || isInsideProtectedUi(el)) continue;
+            if (el.closest && el.closest('button, [role="button"], a')) continue;
+            const r = el.getBoundingClientRect();
+            if (r.top >= row1H - 4 && r.bottom <= row1H + 64 && r.height >= 24 && r.height <= 64 && r.left >= Math.max(0, splitX - 8) && r.width >= 200) {
+              detectedChatHdrs.add(el);
+            }
+          }
+        }
+        try {
+          const prevChatHdrs = document.querySelectorAll('[data-agy-chat-hdr="1"]');
+          for (let i = 0; i < prevChatHdrs.length; i++) {
+            if (!detectedChatHdrs.has(prevChatHdrs[i])) prevChatHdrs[i].removeAttribute('data-agy-chat-hdr');
+          }
+          detectedChatHdrs.forEach((el) => {
+            if (el.getAttribute('data-agy-chat-hdr') !== '1') el.setAttribute('data-agy-chat-hdr', '1');
+          });
+        } catch (_) {}
+
         if (isTransparentNewChatBar) {
           headerSeamEl.style.display = 'none';
           return;
         }
 
-        const row1Bg = sampleRowBgAtY(vw, clamp(Math.round(row1H * 0.5), 6, 30), vw - 140)
-          || chatCanvasBg
-          || (isLightMode ? '#f5f4f0' : '#1f1f1f');
+        // Right corner behind transparent — ❐ × sits over the chat width, so match chatCanvasBg 1-to-1!
+        const row1Bg = chatCanvasBg
+          || sampleRowBgAtY(vw, clamp(Math.round(row1H * 0.5), 6, 30), vw - 140)
+          || (isLightMode ? '#f5f4f0' : '#191919');
         const bridgeRight = hasHtmlCloseBtn ? Math.floor(htmlWinCtrlMinLeft) : vw;
-        const bridgeLeft = Math.max(0, bridgeRight - 150);
+        const bridgeLeft = Math.max(splitX, bridgeRight - 150);
         const bridgeW = bridgeRight - bridgeLeft;
 
         if (bridgeW >= 2) {
@@ -1329,7 +1514,7 @@
         return;
       }
 
-      let barBg = sampleRowBgAtY(vw, clamp(Math.round(barH * 0.5), 6, 44), row1RightBtnRect.left) || chatCanvasBg;
+      let barBg = chatCanvasBg || sampleRowBgAtY(vw, clamp(Math.round(barH * 0.5), 6, 44), row1RightBtnRect.left);
       if (!barBg) {
         barBg = isLightMode ? '#f5f4f0' : '#191919';
       }
@@ -2251,6 +2436,10 @@
       else document.documentElement.removeAttribute('data-agy-winter-light');
       if (targetNewChat && atmosphereMode === 'full') document.documentElement.setAttribute('data-agy-winter-newchat', '1');
       else document.documentElement.removeAttribute('data-agy-winter-newchat');
+      const splitX = st.stageRect && st.stageRect.left > 40 ? st.stageRect.left : 0;
+      document.documentElement.style.setProperty('--agy-sidebar-split-x', splitX + 'px');
+      const sbBg = (isLightMode ? cachedSidebarBgLight : cachedSidebarBgDark) || readRudexSidebarCssVar() || (isLightMode ? '#ebe8de' : '#1f1f1f');
+      document.documentElement.style.setProperty('--agy-top-sidebar-bg', sbBg);
     }
     composerRect = st.composerRect;
     greetingRect = st.greetingRect;

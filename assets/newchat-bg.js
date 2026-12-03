@@ -295,7 +295,7 @@
       if (mr.width >= 260 && mr.height >= vh * 0.5) {
         stageLeft = Math.max(stageLeft, Math.round(mr.left));
         stageRight = Math.min(stageRight, Math.round(mr.right));
-        stageTop = Math.max(stageTop, Math.round(mr.top));
+        // Keep stageTop = 0 so the winter aurora flows seamlessly from y=0 behind the top bar with zero horizontal seam!
       }
     }
 
@@ -847,6 +847,20 @@
       '  background-color: transparent !important;',
       '  background-image: none !important;',
       '}',
+      '/* Seamless top window menubar: transparent over winter aurora on New Chat, exact chat-canvas color match in active chats */',
+      'html[data-agy-winter-newchat="1"] body [data-rudex-bg-header="1"]' + S3 + ',',
+      'html[data-agy-winter-newchat="1"] body [data-agy-top-bar="1"]' + S3 + ' {',
+      '  background-color: transparent !important;',
+      '  background-image: none !important;',
+      '  border-bottom-color: transparent !important;',
+      '  box-shadow: none !important;',
+      '}',
+      'html:not([data-agy-winter-newchat="1"]) body [data-rudex-bg-header="1"]' + S3 + ',',
+      'html:not([data-agy-winter-newchat="1"]) body [data-agy-top-bar="1"]' + S3 + ' {',
+      '  background-color: var(--bg-canvas, var(--agy-chat-canvas-bg, var(--background))) !important;',
+      '  background-image: none !important;',
+      '  border-bottom-color: transparent !important;',
+      '}',
       '/* Telegram-style compact muted double-check receipt ("✓✓ учтено") for Rudex live edits (zero DOM conflict) */',
       'html body [data-live-id] .rx-cb-meta .rx-cb-done' + S3 + ',',
       'html body .rx-cb-meta .rx-cb-done' + S3 + ' {',
@@ -1203,21 +1217,51 @@
         }
       }
 
-      // Also check if a thin top window bar exists above Row 2 via elementsFromPoint at top-center
+      // Also check if a thin top window bar exists above Row 2 via elementsFromPoint at top-center,
+      // and tag the top bar elements so New Chat makes them transparent over the aurora while active chats match chat canvasBg!
       let topStripBottom = 0;
+      const detectedTopBars = new Set();
       if (typeof document.elementsFromPoint === 'function') {
         const topStack = document.elementsFromPoint(Math.round(vw * 0.5), 8);
         for (let i = 0; i < topStack.length; i++) {
           const el = topStack[i];
           if (!el || isOwnOverlayNode(el) || isInsideProtectedUi(el)) continue;
+          if (el.closest && el.closest('button, [role="button"], a, [role="menu"], [role="menubar"] > button')) continue;
           const r = el.getBoundingClientRect();
           if (r.top <= 2 && r.bottom >= 22 && r.bottom <= 48 && r.width >= vw * 0.45) {
-            topStripBottom = Math.round(r.bottom);
-            break;
+            if (!topStripBottom) topStripBottom = Math.round(r.bottom);
+            detectedTopBars.add(el);
           }
         }
       }
+      try {
+        const prevTagged = document.querySelectorAll('[data-agy-top-bar="1"]');
+        for (let i = 0; i < prevTagged.length; i++) {
+          if (!detectedTopBars.has(prevTagged[i])) prevTagged[i].removeAttribute('data-agy-top-bar');
+        }
+        detectedTopBars.forEach((el) => {
+          if (el.getAttribute('data-agy-top-bar') !== '1') el.setAttribute('data-agy-top-bar', '1');
+        });
+      } catch (_) {}
 
+      // Resolve true chat canvas color for exact matching in active chats (both Rudex & standalone)
+      let chatCanvasBg = '';
+      try {
+        const rootCs = window.getComputedStyle(document.documentElement);
+        const bgCanvasVar = (rootCs.getPropertyValue('--bg-canvas') || '').trim();
+        if (bgCanvasVar && bgCanvasVar !== 'transparent' && bgCanvasVar !== 'none') {
+          chatCanvasBg = bgCanvasVar;
+        }
+      } catch (_) {}
+      if (!chatCanvasBg) {
+        const mainRef = document.querySelector('[data-testid="conversation-view"], main') || document.body;
+        chatCanvasBg = parseOpaqueBg(mainRef) || (isLightMode ? '#f5f4f0' : '#191919');
+      }
+      if (document.documentElement && chatCanvasBg) {
+        document.documentElement.style.setProperty('--agy-chat-canvas-bg', chatCanvasBg);
+      }
+
+      const isTransparentNewChatBar = Boolean(targetNewChat && atmosphereMode === 'full');
       const isTwoRowHeader = !row1RightBtnRect && (row2MinTop < Infinity || (topStripBottom >= 22 && topStripBottom <= 36));
 
       if (isTwoRowHeader) {
@@ -1229,8 +1273,14 @@
         row1H = clamp(row1H, 24, 36);
         syncNativeTitleBarChrome(row1H);
 
-        const row1Bg = sampleRowBgAtY(vw, clamp(Math.round(row1H * 0.5), 6, 30), vw - 140)
-          || (isLightMode ? '#f5f4f0' : '#1f1f1f');
+        if (isTransparentNewChatBar) {
+          headerSeamEl.style.display = 'none';
+          return;
+        }
+
+        const row1Bg = chatCanvasBg
+          || sampleRowBgAtY(vw, clamp(Math.round(row1H * 0.5), 6, 30), vw - 140)
+          || (isLightMode ? '#f5f4f0' : '#191919');
         const bridgeRight = hasHtmlCloseBtn ? Math.floor(htmlWinCtrlMinLeft) : vw;
         const bridgeLeft = Math.max(0, bridgeRight - 150);
         const bridgeW = bridgeRight - bridgeLeft;
@@ -1276,15 +1326,14 @@
       barH = clamp(barH, 28, 52);
       syncNativeTitleBarChrome(barH);
 
-      if (!row1RightBtnRect) {
+      if (isTransparentNewChatBar || !row1RightBtnRect) {
         headerSeamEl.style.display = 'none';
         return;
       }
 
-      let barBg = sampleRowBgAtY(vw, clamp(Math.round(barH * 0.5), 6, 44), row1RightBtnRect.left);
+      let barBg = chatCanvasBg || sampleRowBgAtY(vw, clamp(Math.round(barH * 0.5), 6, 44), row1RightBtnRect.left);
       if (!barBg) {
-        const mainRef = document.querySelector('[data-testid="conversation-view"], main') || document.body;
-        barBg = parseOpaqueBg(mainRef) || (isLightMode ? '#f5f4f0' : '#191919');
+        barBg = isLightMode ? '#f5f4f0' : '#191919';
       }
 
       // Cover seamlessly from right edge of [|] all the way to vw (behind transparent — ❐ × icons!)
@@ -2198,11 +2247,13 @@
 
     const st = computeLayoutState();
     isLightMode = Boolean(st.isLight);
+    targetNewChat = Boolean(st.isNewChat);
     if (document.documentElement) {
       if (isLightMode) document.documentElement.setAttribute('data-agy-winter-light', '1');
       else document.documentElement.removeAttribute('data-agy-winter-light');
+      if (targetNewChat && atmosphereMode === 'full') document.documentElement.setAttribute('data-agy-winter-newchat', '1');
+      else document.documentElement.removeAttribute('data-agy-winter-newchat');
     }
-    targetNewChat = Boolean(st.isNewChat);
     composerRect = st.composerRect;
     greetingRect = st.greetingRect;
     readingRect = st.readingRect;

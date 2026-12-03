@@ -885,10 +885,11 @@
       '  pointer-events: auto !important;',
       '}',
       'html:not([data-agy-menubar-open="1"]) body [data-agy-win-ctrl-pad="1"]' + S3 + ' {',
-      '  margin-right: var(--agy-win-ctrl-pad, 118px) !important;',
+      '  padding-right: var(--agy-win-ctrl-pad, 122px) !important;',
       '}',
       'body [data-agy-nav-row="1"]' + S3 + ' {',
-      '  padding-left: 8px !important;',
+      '  padding-left: 4px !important;',
+      '  margin-left: 0 !important;',
       '}',
       '#agy-compact-logo-menu-btn {',
       '  display: inline-flex !important;',
@@ -896,8 +897,8 @@
       '  justify-content: center !important;',
       '  gap: 2px !important;',
       '  height: 28px !important;',
-      '  padding: 0 4px !important;',
-      '  margin-left: -2px !important;',
+      '  padding: 0 3px !important;',
+      '  margin-left: 0 !important;',
       '  margin-right: 4px !important;',
       '  border-radius: 6px !important;',
       '  border: none !important;',
@@ -1294,14 +1295,17 @@
         }
       }
       if (rightActionBtn && !hasHtmlCloseBtn) {
-        // Strictly pick ONLY the compact action-button group (height <= 56px, width <= 220px) — NEVER a full-height chat column!
+        // Pick the full top chat header bar (strictly height <= 58px so we NEVER touch the full-height chat column,
+        // and widest such header row so ALL three buttons [⋮][=][|] shift together cleanly left of — ❐ ×!)
         let cur = rightActionBtn.parentElement;
         let bestPad = null;
-        for (let d = 0; cur && d < 4 && cur !== document.body; d++, cur = cur.parentElement) {
+        let bestW = 0;
+        for (let d = 0; cur && d < 8 && cur !== document.body; d++, cur = cur.parentElement) {
           if (cur === menubarRow) break;
           const pr = cur.getBoundingClientRect();
-          if (pr && pr.top <= 42 && pr.height >= 16 && pr.height <= 56 && pr.width >= 20 && pr.width <= 260) {
+          if (pr && pr.top <= 16 && pr.height >= 24 && pr.height <= 58 && pr.width >= bestW) {
             bestPad = cur;
+            bestW = pr.width;
           }
         }
         const prevPads = document.querySelectorAll('[data-agy-win-ctrl-pad="1"]');
@@ -1334,14 +1338,16 @@
         const pr = navRow.parentElement.getBoundingClientRect();
         if (pr && pr.height >= 20 && pr.height <= 56) navRow = navRow.parentElement;
       }
-      // Trim excess left padding on the navRow (and its immediate topbar wrapper if <= 56px tall) so A-logo aligns flush with "+ Новый чат"
-      if (navRow.getAttribute('data-agy-nav-row') !== '1') navRow.setAttribute('data-agy-nav-row', '1');
-      if (navRow.parentElement && navRow.parentElement !== document.body) {
-        const pRect = navRow.parentElement.getBoundingClientRect();
-        if (pRect && pRect.top <= 8 && pRect.height >= 24 && pRect.height <= 56 && pRect.left <= 4) {
-          if (navRow.parentElement.getAttribute('data-agy-nav-row') !== '1') {
-            navRow.parentElement.setAttribute('data-agy-nav-row', '1');
+      // Trim excess left padding on navRow and up to 2 shallow topbar wrappers (strictly height <= 58px) so A-logo aligns flush left!
+      let navWalk = navRow;
+      for (let d = 0; navWalk && d < 3 && navWalk !== document.body; d++, navWalk = navWalk.parentElement) {
+        const nr = navWalk.getBoundingClientRect();
+        if (nr && nr.top <= 12 && nr.height >= 20 && nr.height <= 58 && nr.left <= 20) {
+          if (navWalk.getAttribute('data-agy-nav-row') !== '1') {
+            navWalk.setAttribute('data-agy-nav-row', '1');
           }
+        } else {
+          break;
         }
       }
 

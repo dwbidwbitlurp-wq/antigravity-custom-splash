@@ -866,16 +866,25 @@
       '  background-color: var(--agy-chat-canvas-bg, var(--bg-canvas, #191919)) !important;',
       '  background-image: none !important;',
       '}',
-      '/* Hide cluttered text menubar ("Antigravity / Workspace / View / Window") unless toggled via compact A-logo button */',
-      'html:not([data-agy-menubar-open="1"]) body [data-agy-menubar-items="1"]' + S3 + ' {',
+      '/* Collapse cluttered text menubar row ("Antigravity / Workspace / View / Window") to 0px so A-logo + nav buttons sit flush at top y=0 */',
+      'html:not([data-agy-menubar-open="1"]) body [data-agy-menubar-row="1"]' + S3 + ' {',
+      '  height: 0 !important;',
+      '  min-height: 0 !important;',
+      '  max-height: 0 !important;',
+      '  padding-top: 0 !important;',
+      '  padding-bottom: 0 !important;',
+      '  margin: 0 !important;',
+      '  border-width: 0 !important;',
+      '  overflow: hidden !important;',
       '  opacity: 0 !important;',
-      '  visibility: hidden !important;',
       '  pointer-events: none !important;',
       '}',
-      'html[data-agy-menubar-open="1"] body [data-agy-menubar-items="1"]' + S3 + ' {',
+      'html[data-agy-menubar-open="1"] body [data-agy-menubar-row="1"]' + S3 + ' {',
       '  opacity: 1 !important;',
-      '  visibility: visible !important;',
       '  pointer-events: auto !important;',
+      '}',
+      'html:not([data-agy-menubar-open="1"]) body [data-agy-win-ctrl-pad="1"]' + S3 + ' {',
+      '  padding-right: var(--agy-win-ctrl-pad, 124px) !important;',
       '}',
       '#agy-compact-logo-menu-btn {',
       '  display: inline-flex !important;',
@@ -1212,55 +1221,108 @@
   let compactMenuListenerWired = false;
   const MENUBAR_LABEL_RE = /^(?:antigravity|file|файл|edit|правка|workspace|рабочая область|view|вид|window|окно|help|справка)$/i;
 
-  function syncCompactLogoMenu(vw, allBtns) {
-    if (IS_MAC || window.__AGY_NEWCHAT_BG_PREVIEW__) return;
+  function syncCompactLogoMenu(vw, allBtns, hasHtmlCloseBtn) {
+    if (IS_MAC || window.__AGY_NEWCHAT_BG_PREVIEW__) return false;
     try {
-      // 1) Find top-left text menubar items ("Antigravity", "Рабочая область", "Вид", "Окно", etc.)
-      const menuItems = [];
-      const candidates = document.querySelectorAll('button, [role="menuitem"], [role="button"], [role="menubar"] > *, header span, header div');
-      for (let i = 0; i < candidates.length; i++) {
-        const el = candidates[i];
-        if (!el || el.id === 'agy-compact-logo-menu-btn' || isOwnOverlayNode(el) || isInsideProtectedUi(el)) continue;
-        if (el.children && el.children.length > 2) continue;
-        const r = el.getBoundingClientRect();
-        if (!r || r.width < 12 || r.width > 180 || r.height < 10 || r.height > 40) continue;
-        if (r.top < -2 || r.top > 14 || r.bottom > 44 || r.left > 560) continue;
-        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (txt && MENUBAR_LABEL_RE.test(txt)) {
-          menuItems.push(el);
+      // 1) Find or reuse the top text menubar row ("Antigravity", "Рабочая область", "Вид", "Окно", etc.)
+      let menubarRow = document.querySelector('[data-agy-menubar-row="1"]');
+      if (!menubarRow || !document.body.contains(menubarRow)) {
+        menubarRow = null;
+        const menuItems = [];
+        const candidates = document.querySelectorAll('button, [role="menuitem"], [role="button"], [role="menubar"] > *, header span, header div');
+        for (let i = 0; i < candidates.length; i++) {
+          const el = candidates[i];
+          if (!el || el.id === 'agy-compact-logo-menu-btn' || isOwnOverlayNode(el) || isInsideProtectedUi(el)) continue;
+          if (el.children && el.children.length > 2) continue;
+          const r = el.getBoundingClientRect();
+          if (!r || r.width < 12 || r.width > 180 || r.height < 10 || r.height > 40) continue;
+          if (r.top < -2 || r.top > 14 || r.bottom > 44 || r.left > 560) continue;
+          const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (txt && MENUBAR_LABEL_RE.test(txt)) {
+            menuItems.push(el);
+          }
+        }
+        if (menuItems.length >= 2) {
+          // Walk up from first menu item to find the full-width top menubar row (height <= 42, width >= vw * 0.5)
+          let cur = menuItems[0].parentElement;
+          let best = cur;
+          for (let d = 0; cur && d < 6 && cur !== document.body; d++, cur = cur.parentElement) {
+            const cr = cur.getBoundingClientRect();
+            if (cr && cr.top <= 4 && cr.height >= 16 && cr.height <= 44 && cr.width >= vw * 0.45) {
+              best = cur;
+            }
+          }
+          if (best) {
+            best.setAttribute('data-agy-menubar-row', '1');
+            menubarRow = best;
+          }
         }
       }
 
       const existingBtn = document.getElementById('agy-compact-logo-menu-btn');
-      if (menuItems.length < 2) {
+      if (!menubarRow) {
         if (existingBtn && existingBtn.parentElement) existingBtn.parentElement.removeChild(existingBtn);
-        return;
+        return false;
       }
 
-      // Mark each menu item so CSS hides them cleanly unless toggled open via compact A-logo button
-      for (let i = 0; i < menuItems.length; i++) {
-        if (menuItems[i].getAttribute('data-agy-menubar-items') !== '1') {
-          menuItems[i].setAttribute('data-agy-menubar-items', '1');
-        }
+      // 2) Set DPI-accurate right padding for the single-row top bar so right chat icons ([⋮][=][|]) never collide with native — ❐ ×
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      const winCtrlPadPx = hasHtmlCloseBtn ? 0 : (Math.round(140 / dpr) + 12);
+      if (document.documentElement) {
+        document.documentElement.style.setProperty('--agy-win-ctrl-pad', winCtrlPadPx + 'px');
       }
 
-      // 2) Find the left navigation button row ([|] ← → 🔍) and insert compact Antigravity A-logo button on the left!
-      let leftmostNavBtn = null;
-      let leftmostNavX = Infinity;
+      // Find the top-right chat action container ([⋮][=][|] or [⋮]) and pad it away from — ❐ ×
       const btnList = allBtns || document.querySelectorAll('button, [role="button"]');
+      let rightActionBtn = null;
+      let rightActionX = -1;
       for (let i = 0; i < btnList.length; i++) {
         const b = btnList[i];
         if (!b || b.id === 'agy-compact-logo-menu-btn' || isOwnOverlayNode(b) || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
-        if (b.getAttribute('data-agy-menubar-items') === '1') continue;
+        if (menubarRow.contains(b)) continue;
         const br = b.getBoundingClientRect();
-        if (br.top >= 18 && br.bottom <= 86 && br.left >= 0 && br.left <= 240 && br.width >= 16 && br.width <= 48 && br.height >= 16 && br.height <= 48) {
+        if (br.top >= -2 && br.bottom <= 68 && br.right >= vw - 260 && br.width >= 14 && br.width <= 60 && br.height >= 14 && br.height <= 48) {
+          if (br.right > rightActionX) {
+            rightActionX = br.right;
+            rightActionBtn = b;
+          }
+        }
+      }
+      if (rightActionBtn && !hasHtmlCloseBtn) {
+        let padTarget = rightActionBtn.parentElement;
+        for (let d = 0; padTarget && d < 5 && padTarget !== document.body; d++, padTarget = padTarget.parentElement) {
+          const pr = padTarget.getBoundingClientRect();
+          if (pr && pr.top <= 42 && pr.height >= 28 && pr.height <= 64 && pr.right >= vw - 24 && pr.width >= 160) {
+            break;
+          }
+        }
+        if (padTarget && padTarget !== document.body && padTarget !== menubarRow) {
+          const prevPads = document.querySelectorAll('[data-agy-win-ctrl-pad="1"]');
+          for (let i = 0; i < prevPads.length; i++) {
+            if (prevPads[i] !== padTarget) prevPads[i].removeAttribute('data-agy-win-ctrl-pad');
+          }
+          if (padTarget.getAttribute('data-agy-win-ctrl-pad') !== '1') {
+            padTarget.setAttribute('data-agy-win-ctrl-pad', '1');
+          }
+        }
+      }
+
+      // 3) Find the left navigation button row ([|] ← → 🔍) now sitting flush at y=0..56 and insert compact A-logo button on the left!
+      let leftmostNavBtn = null;
+      let leftmostNavX = Infinity;
+      for (let i = 0; i < btnList.length; i++) {
+        const b = btnList[i];
+        if (!b || b.id === 'agy-compact-logo-menu-btn' || isOwnOverlayNode(b) || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
+        if (menubarRow.contains(b)) continue;
+        const br = b.getBoundingClientRect();
+        if (br.top >= -2 && br.bottom <= 74 && br.left >= 0 && br.left <= 240 && br.width >= 16 && br.width <= 48 && br.height >= 16 && br.height <= 48) {
           if (br.left < leftmostNavX) {
             leftmostNavX = br.left;
             leftmostNavBtn = b;
           }
         }
       }
-      if (!leftmostNavBtn || !leftmostNavBtn.parentElement) return;
+      if (!leftmostNavBtn || !leftmostNavBtn.parentElement) return true;
       let navRow = leftmostNavBtn.parentElement;
       if (navRow.querySelectorAll('button, [role="button"]').length < 2 && navRow.parentElement) {
         const pr = navRow.parentElement.getBoundingClientRect();
@@ -1270,7 +1332,7 @@
       // Never duplicate if Antigravity already renders its native compact logo button here
       if (navRow.querySelector('[data-testid="app-icon-new-conversation-button"]')) {
         if (existingBtn && existingBtn.parentElement) existingBtn.parentElement.removeChild(existingBtn);
-        return;
+        return true;
       }
 
       if (!existingBtn || existingBtn.parentElement !== navRow) {
@@ -1304,7 +1366,7 @@
         window.addEventListener('pointerdown', (ev) => {
           if (!document.documentElement || document.documentElement.getAttribute('data-agy-menubar-open') !== '1') return;
           const t = ev && ev.target;
-          if (t && t.closest && (t.closest('#agy-compact-logo-menu-btn') || t.closest('[data-agy-menubar-items="1"]') || t.closest('[role="menu"]'))) {
+          if (t && t.closest && (t.closest('#agy-compact-logo-menu-btn') || t.closest('[data-agy-menubar-row="1"]') || t.closest('[role="menu"]'))) {
             return;
           }
           document.documentElement.removeAttribute('data-agy-menubar-open');
@@ -1315,7 +1377,10 @@
           }
         }, { capture: true, passive: true });
       }
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   function syncHeaderSeamBridge() {
@@ -1414,7 +1479,7 @@
         document.documentElement.style.setProperty('--agy-chat-canvas-bg', chatCanvasBg);
       }
 
-      syncCompactLogoMenu(vw, btns);
+      syncCompactLogoMenu(vw, btns, hasHtmlCloseBtn);
 
       const isTransparentNewChatBar = Boolean(targetNewChat && atmosphereMode === 'full');
       const isTwoRowHeader = !row1RightBtnRect && (row2MinTop < Infinity || (topStripBottom >= 22 && topStripBottom <= 36));

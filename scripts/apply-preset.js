@@ -52,6 +52,7 @@ function buildRudexSnapshot(settingsObj) {
 
 function buildRudexPresetCard(id, name, settingsObj, accentSwatchOverride) {
   const app = (settingsObj && settingsObj.appearance) || {};
+  const sui = (settingsObj && settingsObj.studioUi) || {};
   return {
     id,
     name,
@@ -60,8 +61,10 @@ function buildRudexPresetCard(id, name, settingsObj, accentSwatchOverride) {
       presetId: app.presetId || "custom",
       bg: app.canvasBg || "#191919",
       accent: accentSwatchOverride || app.accentColor || "#eb9a5e",
+      uiStyle: (app.uiStyle && app.uiStyle.preset) || "antigravity",
       hasWallpaper: Boolean(app.wallpaper && app.wallpaper.type && app.wallpaper.type !== "none"),
       limitsOn: Boolean(settingsObj && settingsObj.limitsWidget && settingsObj.limitsWidget.enabled),
+      widgetTheme: sui.widgetTheme || "glass",
     },
     snapshot: buildRudexSnapshot(settingsObj),
   };
@@ -90,6 +93,15 @@ function mergePresetIntoSettings(existing, patch) {
   }
   if (patch.liveEditInline && typeof patch.liveEditInline === "object") {
     next.liveEditInline = Object.assign({}, next.liveEditInline || {}, patch.liveEditInline);
+  }
+  if (patch.limitsWidget && typeof patch.limitsWidget === "object") {
+    next.limitsWidget = Object.assign({}, next.limitsWidget || {}, patch.limitsWidget);
+  }
+  if (patch.miniFields && typeof patch.miniFields === "object") {
+    next.miniFields = Object.assign({}, next.miniFields || {}, patch.miniFields);
+  }
+  for (const scalarKey of ["panelEnabled", "pinned", "viewMode", "layoutMode", "dockPosition", "showMiniTps", "zenMode"]) {
+    if (patch[scalarKey] !== undefined) next[scalarKey] = patch[scalarKey];
   }
 
   // Register both the author's preset and (if present) the user's previous setup in Rudex native Settings Presets!
@@ -125,6 +137,15 @@ function applyPreset(options = {}) {
       studioUi: parsedBackup.studioUi,
       customLabels: parsedBackup.customLabels,
       liveEditInline: parsedBackup.liveEditInline,
+      limitsWidget: parsedBackup.limitsWidget,
+      miniFields: parsedBackup.miniFields,
+      panelEnabled: parsedBackup.panelEnabled,
+      pinned: parsedBackup.pinned,
+      viewMode: parsedBackup.viewMode,
+      layoutMode: parsedBackup.layoutMode,
+      dockPosition: parsedBackup.dockPosition,
+      showMiniTps: parsedBackup.showMiniTps,
+      zenMode: parsedBackup.zenMode,
       settingsPresets: Array.isArray(parsedBackup.settingsPresets) ? parsedBackup.settingsPresets : [],
       activeSettingsPresetId: parsedBackup.activeSettingsPresetId || "",
     };
@@ -160,6 +181,15 @@ function applyPreset(options = {}) {
     studioUi: merged.studioUi,
     customLabels: merged.customLabels,
     liveEditInline: merged.liveEditInline,
+    limitsWidget: merged.limitsWidget,
+    miniFields: merged.miniFields,
+    panelEnabled: merged.panelEnabled,
+    pinned: merged.pinned,
+    viewMode: merged.viewMode,
+    layoutMode: merged.layoutMode,
+    dockPosition: merged.dockPosition,
+    showMiniTps: merged.showMiniTps,
+    zenMode: merged.zenMode,
     settingsPresets: merged.settingsPresets,
     activeSettingsPresetId: merged.activeSettingsPresetId,
   };

@@ -7,7 +7,7 @@ description: >-
 
 # Custom Splash & Winter Atmosphere
 
-Adds a winter/New Year frost-crystal micro-ASCII entrance splash animation at Antigravity startup, an always-on minimalist fairy-light garland and subtle background snowfall across chats, sidebar, and settings, a sleek winter aurora & interactive frost-code constellation on the empty New Chat screen, a soft background chime when a chat finishes a substantive reply while the window is unfocused, and automatic update protection after Antigravity or Rudex updates. Works standalone (without Rudex) or alongside Rudex with any theme settings.
+Adds a winter/New Year frost-crystal micro-ASCII entrance splash animation at Antigravity startup, an always-on minimalist fairy-light garland and gentle background snowfall across chats, sidebar, and settings, a sleek winter aurora & interactive frost-code constellation on the empty New Chat screen, Windows compact single-row top bar cleanup (`A ⌄` menu button + seamless zone colors + clean top-right icons), a soft background chime when a chat finishes a substantive reply while the window is unfocused, and automatic update protection after Antigravity or Rudex updates. Works standalone (without Rudex) or alongside Rudex with any theme settings.
 
 Press `Ctrl+Alt+Shift+N` at any time to cycle modes (`Full Winter` -> `Garland Only` -> `Off`).
 
@@ -15,6 +15,7 @@ Press `Ctrl+Alt+Shift+N` at any time to cycle modes (`Full Winter` -> `Garland O
 
 1. **NEVER terminate or kill Antigravity during an agent turn** — doing so terminates this active session before replying.
 2. When `scripts/install.js` outputs `STATUS=LOCKED_NEEDS_ACTIVATOR` on Windows, give the user a clickable `file://` link to `ACTIVATOR_PATH` and ask them to double-click it so Antigravity closes, activates, and relaunches cleanly.
+3. Never overwrite the user's personal greeting `displayName` — `scripts/apply-preset.js` preserves it automatically and backs up existing Rudex settings (`"Мой прежний стиль"`).
 
 ## Choosing the Runtime
 
@@ -26,23 +27,29 @@ Check if `node` is on `PATH`. If not, Antigravity itself acts as Node with `ELEC
 
 ## Operations
 
-### 1. Install or Update
+### 1. Install or Update (Winter Plugin Only)
 
-Run `scripts/install.js` (or `scripts/install.js --with-preset` if the user wants the exact author visual preset for Rudex applied as well):
+Run `scripts/install.js`:
 - `STATUS=ACTIVATED`: Custom splash & Winter Atmosphere are installed and ready; ask the user to restart Antigravity once.
 - `STATUS=LOCKED_NEEDS_ACTIVATOR`: Give the user a clickable `file://` link to `ACTIVATOR_PATH`.
 
-### 2. Apply or Restore Author Rudex Preset (Optional)
+### 2. Full 1-to-1 Author Setup (Rudex + Winter Plugin + Author Preset)
 
-- Apply exact visual preset (also adds `"Winter Dark Claude"` and backs up the user's previous setup as `"Мой прежний стиль"` inside Rudex Studio -> Presets):
+1. Check if Rudex is installed (`<Antigravity>/resources/app/rudex-patch-meta.json`). If missing, install Rudex first (`https://github.com/Ivan0967pro/Rudex`).
+2. Run `scripts/install.js --with-preset` (also registers `"Winter Dark Claude"` and backs up the user's previous setup as `"Мой прежний стиль"` inside Rudex Studio -> Presets, including layout, mini-widget, fonts, colors, inline edit badge, and element overrides while preserving `displayName`).
+3. Verify with `scripts/install.js --status` (`Active dist patched: YES`, `Global plugin installed: ...`) and ask the user to restart Antigravity once.
+
+### 3. Apply or Restore Author Rudex Preset Independently
+
+- Apply exact visual preset:
   `node "<skill_dir>/../../scripts/apply-preset.js"`
 - Restore previous Rudex settings:
   `node "<skill_dir>/../../scripts/apply-preset.js" --restore`
 
-### 3. Check Status
+### 4. Check Status
 
 Run `scripts/install.js --status`.
 
-### 4. Uninstall
+### 5. Uninstall
 
 Run `scripts/uninstall.js`.

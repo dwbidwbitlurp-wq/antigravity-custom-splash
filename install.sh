@@ -13,8 +13,14 @@ tar -xzf "$TMP_ROOT/plugin.tar.gz" -C "$TMP_ROOT"
 SRC_DIR="$(find "$TMP_ROOT" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
 INSTALL_JS="$SRC_DIR/scripts/install.js"
 
+EXTRA_ARGS=""
+if [ "${AGY_WITH_PRESET:-}" = "1" ]; then
+  EXTRA_ARGS="--with-preset"
+fi
+
 if command -v node >/dev/null 2>&1; then
-  exec node "$INSTALL_JS" "$@"
+  # shellcheck disable=SC2086
+  exec node "$INSTALL_JS" $EXTRA_ARGS "$@"
 fi
 
 for BIN in \
@@ -26,7 +32,8 @@ for BIN in \
   if [ -x "$BIN" ]; then
     export ELECTRON_RUN_AS_NODE=1
     export ELECTRON_NO_ASAR=1
-    exec "$BIN" "$INSTALL_JS" "$@"
+    # shellcheck disable=SC2086
+    exec "$BIN" "$INSTALL_JS" $EXTRA_ARGS "$@"
   fi
 done
 

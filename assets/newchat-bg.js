@@ -1542,6 +1542,29 @@
       };
 
       if (!isMenubarExpanded) {
+        let winCtrlBottom = 38;
+        if (winCtrlList.length > 0) {
+          let maxB = 0;
+          for (let wi = 0; wi < winCtrlList.length; wi++) {
+            try {
+              const wr = winCtrlList[wi].getBoundingClientRect();
+              if (wr && wr.bottom > maxB && wr.bottom <= 52) maxB = wr.bottom;
+            } catch (_) {}
+          }
+          if (maxB >= 18) winCtrlBottom = Math.ceil(maxB);
+        } else {
+          try {
+            const wco = navigator && navigator.windowControlsOverlay;
+            if (wco && wco.visible && typeof wco.getTitlebarAreaRect === 'function') {
+              const ar = wco.getTitlebarAreaRect();
+              if (ar && ar.height >= 18 && ar.height <= 52) {
+                winCtrlBottom = Math.ceil(ar.y + ar.height);
+              }
+            }
+          } catch (_) {}
+        }
+        const row1MaxBottom = Math.max(52, winCtrlBottom + 12);
+
         const topRightBtns = [];
         let maxUnshiftedRight = 0;
         for (let i = 0; i < btnList.length; i++) {
@@ -1556,7 +1579,8 @@
           }
           const br = b.getBoundingClientRect();
           if (!br || br.width < 14 || br.width > 64 || br.height < 14 || br.height > 48) continue;
-          if (br.top < -2 || br.bottom > 78) continue;
+          // Only shift Row-1 buttons intersecting the window controls (— ❐ ×) band; never touch Row-2 browser URL bar icons!
+          if (br.top < -2 || br.top >= winCtrlBottom || br.bottom > row1MaxBottom) continue;
           const alreadyShifted = Boolean(b.closest && b.closest('[data-agy-win-ctrl-shift="1"]'));
           const unshiftedRight = br.right + (alreadyShifted ? currentRightShiftPx : 0);
           if (unshiftedRight >= vw - 260 && unshiftedRight <= vw + 8) {
@@ -1586,7 +1610,7 @@
             for (let d = 0; cur && d < 6 && cur !== document.body && cur !== menubarRow; d++, cur = cur.parentElement) {
               if (containsAnyWinCtrl(cur)) break;
               const pr = cur.getBoundingClientRect();
-              if (!pr || pr.top > 28 || pr.height < 14 || pr.height > 64 || pr.width > 240) break;
+              if (!pr || pr.top > 28 || pr.bottom > row1MaxBottom + 2 || pr.height < 14 || pr.height > 64 || pr.width > 240) break;
               highestNarrow = cur;
             }
             if (rawTargets.indexOf(highestNarrow) === -1) rawTargets.push(highestNarrow);

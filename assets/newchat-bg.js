@@ -1110,26 +1110,53 @@
     return false;
   }
 
+  let lastSentTitleBarChromeSig = '';
+
+  function syncNativeTitleBarChrome(heightPx) {
+    if (IS_MAC || window.__AGY_NEWCHAT_BG_PREVIEW__) return;
+    try {
+      const h = clamp(Math.round(heightPx || 0), 24, 52);
+      const sig = (isLightMode ? '1' : '0') + '|' + h;
+      if (sig === lastSentTitleBarChromeSig) return;
+      lastSentTitleBarChromeSig = sig;
+      const ipc = getIpcRenderer();
+      if (ipc && typeof ipc.invoke === 'function') {
+        void ipc.invoke('agy-custom-splash:sync-titlebar-chrome', { isLight: isLightMode, height: h }).catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function sampleRowBgAtY(vw, sampleY, avoidRightX) {
+    let bg = '';
+    if (typeof document.elementsFromPoint === 'function') {
+      const xs = [
+        Math.round(vw * 0.56),
+        Math.round(vw * 0.68),
+        Math.max(40, Math.round((avoidRightX || vw * 0.8) - 96)),
+      ];
+      for (let p = 0; p < xs.length && !bg; p++) {
+        const stack = document.elementsFromPoint(xs[p], sampleY);
+        for (let i = 0; i < stack.length; i++) {
+          const el = stack[i];
+          if (!el || isOwnOverlayNode(el) || isInsideProtectedUi(el)) continue;
+          if (el.closest && el.closest('button, [role="button"], a')) continue;
+          const c = parseOpaqueBg(el);
+          if (c) {
+            bg = c;
+            break;
+          }
+        }
+      }
+    }
+    return bg;
+  }
+
   function syncHeaderSeamBridge() {
     if (IS_MAC || !headerSeamEl || window.__AGY_NEWCHAT_BG_PREVIEW__) return;
     try {
       const vw = window.innerWidth || 1280;
 
-      // 1) Measure exact top-bar height from the main pane right below the titlebar
-      let barH = 0;
-      const belowCandidates = document.querySelectorAll('[data-testid="conversation-view"], [data-testid="autoscroll-viewport"], [data-testid="aux-pane-split"], main');
-      for (let i = 0; i < belowCandidates.length; i++) {
-        const el = belowCandidates[i];
-        if (!el || isInsideProtectedUi(el) || !isElementVisible(el)) continue;
-        const r = el.getBoundingClientRect();
-        if (r.top >= 26 && r.top <= 68 && r.width >= 300) {
-          barH = Math.floor(r.top);
-          break;
-        }
-      }
-      if (!barH) barH = 40;
-
-      // 2) Detect if HTML custom close/window buttons exist at extreme top-right edge (Insiders only)
+      // 1) Detect if HTML custom close/window buttons exist at extreme top-right edge (Insiders only)
       const btns = document.querySelectorAll('button, [role="button"]');
       let hasHtmlCloseBtn = false;
       let htmlWinCtrlMinLeft = vw;
@@ -1137,7 +1164,7 @@
         const b = btns[i];
         if (!b || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
         const br = b.getBoundingClientRect();
-        if (br.top <= 8 && br.bottom <= barH + 8 && br.right >= vw - 8 && br.width >= 24 && br.width <= 70) {
+        if (br.top <= 8 && br.bottom <= 52 && br.right >= vw - 8 && br.width >= 24 && br.width <= 70) {
           hasHtmlCloseBtn = true;
         }
       }
@@ -1146,79 +1173,126 @@
           const b = btns[i];
           if (!b || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
           const br = b.getBoundingClientRect();
-          if (br.top <= 8 && br.bottom <= barH + 8 && br.right >= vw - 155 && br.left >= vw - 165) {
+          if (br.top <= 8 && br.bottom <= 52 && br.right >= vw - 155 && br.left >= vw - 165) {
             if (br.left < htmlWinCtrlMinLeft) htmlWinCtrlMinLeft = br.left;
           }
         }
       }
 
-      // 3) Find the true rightmost action button in the top bar (e.g. side-panel icon [|] or menu [⋮]) — DPI-independent!
-      // Native Windows titleBarOverlay sits outside the DOM (width ~138px / DPR = 69..138 CSS px), so <= vw - 60 always catches it.
+      // 2) Detect Row 1 (y <= 20) vs Two-Row layout (Row 1 = thin top window/tab bar ~27-32px, Row 2 = chat actions [⋮][=][|] at y >= 24)
       const maxActionRight = hasHtmlCloseBtn ? (htmlWinCtrlMinLeft - 2) : (vw - 60);
-      let rightmostBtnRect = null;
-      let rightmostBtnEl = null;
+      let row1RightBtnRect = null;
+      let row1RightBtnEl = null;
+      let row2MinTop = Infinity;
+
       for (let i = 0; i < btns.length; i++) {
         const b = btns[i];
         if (!b || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
         const br = b.getBoundingClientRect();
-        if (br.top >= -2 && br.bottom <= barH + 14 && br.right <= maxActionRight && br.right >= vw - 320 && br.width <= 120) {
-          if (!rightmostBtnRect || br.right > rightmostBtnRect.right) {
-            rightmostBtnRect = br;
-            rightmostBtnEl = b;
+        if (br.width < 12 || br.width > 120 || br.height < 12 || br.height > 48) continue;
+        // Row 1 action button (e.g. [|] or [⋮] in single-row mode)
+        if (br.top >= -2 && br.top <= 20 && br.bottom <= 54 && br.right <= maxActionRight && br.right >= vw - 320) {
+          if (!row1RightBtnRect || br.right > row1RightBtnRect.right) {
+            row1RightBtnRect = br;
+            row1RightBtnEl = b;
+          }
+        }
+        // Row 2 right-aligned chat action buttons (e.g. [⋮][=][|] sitting BELOW the top window bar in 2-row mode)
+        if (br.top >= 24 && br.top <= 62 && br.right >= vw - 220 && br.right <= vw - 2) {
+          if (br.top < row2MinTop) row2MinTop = br.top;
+        }
+      }
+
+      // Also check if a thin top window bar exists above Row 2 via elementsFromPoint at top-center
+      let topStripBottom = 0;
+      if (typeof document.elementsFromPoint === 'function') {
+        const topStack = document.elementsFromPoint(Math.round(vw * 0.5), 8);
+        for (let i = 0; i < topStack.length; i++) {
+          const el = topStack[i];
+          if (!el || isOwnOverlayNode(el) || isInsideProtectedUi(el)) continue;
+          const r = el.getBoundingClientRect();
+          if (r.top <= 2 && r.bottom >= 22 && r.bottom <= 48 && r.width >= vw * 0.45) {
+            topStripBottom = Math.round(r.bottom);
+            break;
           }
         }
       }
 
-      if (!rightmostBtnRect || !rightmostBtnEl) {
+      const isTwoRowHeader = !row1RightBtnRect && (row2MinTop < Infinity || (topStripBottom >= 22 && topStripBottom <= 36));
+
+      if (isTwoRowHeader) {
+        // Two-row layout: keep native titleBarOverlay strictly inside Row 1 (never overhanging Row 2 buttons!)
+        let row1H = topStripBottom || (row2MinTop < Infinity ? Math.floor(row2MinTop) - 2 : 30);
+        if (row2MinTop < Infinity) {
+          row1H = Math.min(row1H, Math.floor(row2MinTop) - 2);
+        }
+        row1H = clamp(row1H, 24, 36);
+        syncNativeTitleBarChrome(row1H);
+
+        const row1Bg = sampleRowBgAtY(vw, clamp(Math.round(row1H * 0.5), 6, 30), vw - 140)
+          || (isLightMode ? '#f5f4f0' : '#1f1f1f');
+        const bridgeRight = hasHtmlCloseBtn ? Math.floor(htmlWinCtrlMinLeft) : vw;
+        const bridgeLeft = Math.max(0, bridgeRight - 150);
+        const bridgeW = bridgeRight - bridgeLeft;
+
+        if (bridgeW >= 2) {
+          headerSeamEl.style.display = 'block';
+          headerSeamEl.style.left = bridgeLeft + 'px';
+          headerSeamEl.style.width = bridgeW + 'px';
+          headerSeamEl.style.height = row1H + 'px';
+          headerSeamEl.style.backgroundColor = row1Bg;
+        } else {
+          headerSeamEl.style.display = 'none';
+        }
+        return;
+      }
+
+      // Single-row layout: measure exact top-bar height from header ancestor of rightmost button or main pane below
+      let barH = topStripBottom || 0;
+      const belowCandidates = document.querySelectorAll('[data-testid="conversation-view"], [data-testid="autoscroll-viewport"], [data-testid="aux-pane-split"], main');
+      for (let i = 0; i < belowCandidates.length; i++) {
+        const el = belowCandidates[i];
+        if (!el || isInsideProtectedUi(el) || !isElementVisible(el)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.top >= 26 && r.top <= 64 && r.width >= 300) {
+          barH = Math.floor(r.top);
+          break;
+        }
+      }
+      if (!barH) barH = 40;
+
+      if (row1RightBtnEl) {
+        let curHdr = row1RightBtnEl.parentElement;
+        for (let depth = 0; curHdr && depth < 8 && curHdr !== document.body; depth++, curHdr = curHdr.parentElement) {
+          const hr = curHdr.getBoundingClientRect();
+          if (hr.top <= 4 && hr.height >= 30 && hr.height <= 64 && hr.width >= 240) {
+            let bBottom = 0;
+            try { bBottom = parseFloat(window.getComputedStyle(curHdr).borderBottomWidth) || 0; } catch (_) {}
+            barH = Math.max(barH, Math.round(hr.bottom - (bBottom >= 1 ? 1 : 0)));
+            break;
+          }
+        }
+      }
+      barH = clamp(barH, 28, 52);
+      syncNativeTitleBarChrome(barH);
+
+      if (!row1RightBtnRect) {
         headerSeamEl.style.display = 'none';
         return;
       }
 
-      // 3b) Refine exact top-bar height from the rightmost button's header/toolbar ancestor (eliminates 4px step on New Chat!)
-      let curHdr = rightmostBtnEl.parentElement;
-      for (let depth = 0; curHdr && depth < 8 && curHdr !== document.body; depth++, curHdr = curHdr.parentElement) {
-        const hr = curHdr.getBoundingClientRect();
-        if (hr.top <= 4 && hr.height >= 30 && hr.height <= 64 && hr.width >= 240) {
-          let bBottom = 0;
-          try { bBottom = parseFloat(window.getComputedStyle(curHdr).borderBottomWidth) || 0; } catch (_) {}
-          barH = Math.max(barH, Math.round(hr.bottom - (bBottom >= 1 ? 1 : 0)));
-          break;
-        }
-      }
-
-      // 4) Sample true top-bar background color from empty titlebar center (NEVER inside a button/hover circle!)
-      let barBg = '';
-      if (typeof document.elementsFromPoint === 'function') {
-        const samplePoints = [
-          [Math.round(vw * 0.56), clamp(Math.round(barH * 0.5), 6, 44)],
-          [Math.round(vw * 0.68), clamp(Math.round(barH * 0.5), 6, 44)],
-          [Math.max(40, Math.round(rightmostBtnRect.left - 96)), clamp(Math.round(barH * 0.5), 6, 44)],
-        ];
-        for (let p = 0; p < samplePoints.length && !barBg; p++) {
-          const stack = document.elementsFromPoint(samplePoints[p][0], samplePoints[p][1]);
-          for (let i = 0; i < stack.length; i++) {
-            const el = stack[i];
-            if (!el || isOwnOverlayNode(el) || isInsideProtectedUi(el)) continue;
-            if (el.closest && el.closest('button, [role="button"], a')) continue;
-            const bg = parseOpaqueBg(el);
-            if (bg) {
-              barBg = bg;
-              break;
-            }
-          }
-        }
-      }
+      let barBg = sampleRowBgAtY(vw, clamp(Math.round(barH * 0.5), 6, 44), row1RightBtnRect.left);
       if (!barBg) {
         const mainRef = document.querySelector('[data-testid="conversation-view"], main') || document.body;
         barBg = parseOpaqueBg(mainRef) || (isLightMode ? '#f5f4f0' : '#191919');
       }
 
-      // 5) Cover ONLY the narrow vertical strip strictly to the right of [|] (never overlaps [|] or [=]!)
-      const bridgeLeft = Math.ceil(rightmostBtnRect.right);
+      // Cover seamlessly from right edge of [|] all the way to vw (behind transparent — ❐ × icons!)
+      const bridgeLeft = Math.ceil(row1RightBtnRect.right);
       const bridgeRight = hasHtmlCloseBtn ? Math.floor(htmlWinCtrlMinLeft) : vw;
       const bridgeW = bridgeRight - bridgeLeft;
 
-      if (bridgeW >= 2 && bridgeW <= 220 && bridgeLeft >= vw - 220) {
+      if (bridgeW >= 2 && bridgeW <= 240 && bridgeLeft >= vw - 240) {
         headerSeamEl.style.display = 'block';
         headerSeamEl.style.left = bridgeLeft + 'px';
         headerSeamEl.style.width = bridgeW + 'px';

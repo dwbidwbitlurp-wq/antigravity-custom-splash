@@ -11,7 +11,106 @@ const utils_1 = require("./utils");
 // Play the full animated entrance once per app launch; secondary windows use the quick loader.
 let hasPlayedStartupIntro = false;
 let presetIpcRegistered = false;
+let titleBarChromeIpcRegistered = false;
 let replyChimeWatcherStarted = false;
+const titleBarOverlayStateByWin = new WeakMap();
+
+function installTransparentTitleBarOverlay(win, initialSymbolColor) {
+    if (process.platform === "darwin" || !win || win.isDestroyed?.()) return;
+    try {
+        if (typeof utils_1.hasCustomWindowControls === "function" && utils_1.hasCustomWindowControls(win)) return;
+        if (typeof win.setTitleBarOverlay !== "function") return;
+        let st = titleBarOverlayStateByWin.get(win);
+        if (!st) {
+            const origSet = win.setTitleBarOverlay.bind(win);
+            st = {
+                origSet,
+                symbolColor: initialSymbolColor || "#f1f2f6",
+                measuredHeight: 0,
+            };
+            titleBarOverlayStateByWin.set(win, st);
+            win.setTitleBarOverlay = (opts) => {
+                try {
+                    const o = opts && typeof opts === "object" ? opts : {};
+                    if (typeof o.symbolColor === "string" && o.symbolColor) {
+                        st.symbolColor = o.symbolColor;
+                    }
+                    const next = {
+                        color: "#00000000",
+                        symbolColor: st.symbolColor || "#f1f2f6",
+                    };
+                    const reqH = typeof o.height === "number" && Number.isFinite(o.height) ? Math.round(o.height) : 0;
+                    const effH = st.measuredHeight >= 22 ? st.measuredHeight : reqH;
+                    if (effH >= 22 && effH <= 68) {
+                        next.height = effH;
+                    }
+                    return st.origSet(next);
+                }
+                catch (_) {
+                    return undefined;
+                }
+            };
+        } else if (initialSymbolColor) {
+            st.symbolColor = initialSymbolColor;
+        }
+        // Apply transparent overlay immediately so opaque #111114 box never appears
+        win.setTitleBarOverlay({ color: "#00000000", symbolColor: st.symbolColor });
+    }
+    catch (_) {}
+}
+
+function ensureTitleBarChromeIpc() {
+    if (titleBarChromeIpcRegistered) return;
+    titleBarChromeIpcRegistered = true;
+    try {
+        if (!electron_1.ipcMain || typeof electron_1.ipcMain.handle !== "function") return;
+        try { electron_1.ipcMain.removeHandler?.("agy-custom-splash:sync-titlebar-chrome"); } catch (_) {}
+        electron_1.ipcMain.handle("agy-custom-splash:sync-titlebar-chrome", (event, payload) => {
+            if (process.platform === "darwin") return { ok: true };
+            try {
+                const p = payload && typeof payload === "object" ? payload : {};
+                let win = null;
+                if (typeof utils_1.resolveHubWindowFromWebContents === "function" && event?.sender) {
+                    win = utils_1.resolveHubWindowFromWebContents(event.sender);
+                }
+                if (!win && typeof electron_1.BrowserWindow?.fromWebContents === "function" && event?.sender) {
+                    win = electron_1.BrowserWindow.fromWebContents(event.sender);
+                }
+                if (!win) {
+                    const wins = typeof utils_1.getHubWindows === "function"
+                        ? utils_1.getHubWindows()
+                        : (electron_1.BaseWindow?.getAllWindows?.() || electron_1.BrowserWindow?.getAllWindows?.() || []);
+                    win = wins.find((w) => w && !w.isDestroyed?.()) || null;
+                }
+                if (!win || win.isDestroyed?.()) return { ok: false };
+                if (typeof utils_1.hasCustomWindowControls === "function" && utils_1.hasCustomWindowControls(win)) {
+                    return { ok: true };
+                }
+                const symCol = p.isLight ? "#141418" : "#f1f2f6";
+                installTransparentTitleBarOverlay(win, symCol);
+                const st = titleBarOverlayStateByWin.get(win);
+                if (st) {
+                    st.symbolColor = symCol;
+                    const h = typeof p.height === "number" && Number.isFinite(p.height) ? Math.round(p.height) : 0;
+                    if (h >= 22 && h <= 64) {
+                        st.measuredHeight = h;
+                    }
+                    const next = { color: "#00000000", symbolColor: symCol };
+                    if (st.measuredHeight >= 22 && st.measuredHeight <= 64) {
+                        next.height = st.measuredHeight;
+                    }
+                    st.origSet(next);
+                }
+                return { ok: true };
+            }
+            catch (_) {
+                return { ok: false };
+            }
+        });
+    }
+    catch (_) {}
+}
+ensureTitleBarChromeIpc();
 
 function ensurePendingPresetIpc() {
     if (presetIpcRegistered) return;
@@ -314,7 +413,19 @@ function ensureReplyChimeWatcher() {
 
 try {
     if (electron_1.app && typeof electron_1.app.whenReady === "function") {
-        void electron_1.app.whenReady().then(() => ensureReplyChimeWatcher()).catch(() => {});
+        void electron_1.app.whenReady().then(() => {
+            ensureReplyChimeWatcher();
+            try {
+                const wins = typeof utils_1.getHubWindows === "function"
+                    ? utils_1.getHubWindows()
+                    : (electron_1.BaseWindow?.getAllWindows?.() || electron_1.BrowserWindow?.getAllWindows?.() || []);
+                for (let i = 0; i < wins.length; i++) installTransparentTitleBarOverlay(wins[i]);
+            }
+            catch (_) {}
+        }).catch(() => {});
+        electron_1.app.on?.("browser-window-created", (_ev, w) => {
+            installTransparentTitleBarOverlay(w);
+        });
     }
 }
 catch (_) {}
@@ -434,6 +545,7 @@ function attachDefaultLoadingOverlay(win, foregroundColor, backgroundColor) {
 
 function attachLoadingOverlay(win, foregroundColor, backgroundColor) {
     ensureReplyChimeWatcher();
+    installTransparentTitleBarOverlay(win, foregroundColor);
     const customSplashPath = !hasPlayedStartupIntro ? getCustomSplashPath() : null;
     if (!customSplashPath) {
         attachDefaultLoadingOverlay(win, foregroundColor, backgroundColor);

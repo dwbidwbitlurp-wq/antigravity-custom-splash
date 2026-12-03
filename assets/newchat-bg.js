@@ -885,15 +885,19 @@
       '  pointer-events: auto !important;',
       '}',
       'html:not([data-agy-menubar-open="1"]) body [data-agy-win-ctrl-pad="1"]' + S3 + ' {',
-      '  padding-right: var(--agy-win-ctrl-pad, 124px) !important;',
+      '  margin-right: var(--agy-win-ctrl-pad, 118px) !important;',
+      '}',
+      'body [data-agy-nav-row="1"]' + S3 + ' {',
+      '  padding-left: 8px !important;',
       '}',
       '#agy-compact-logo-menu-btn {',
       '  display: inline-flex !important;',
       '  align-items: center !important;',
       '  justify-content: center !important;',
-      '  gap: 3px !important;',
+      '  gap: 2px !important;',
       '  height: 28px !important;',
-      '  padding: 0 6px !important;',
+      '  padding: 0 4px !important;',
+      '  margin-left: -2px !important;',
       '  margin-right: 4px !important;',
       '  border-radius: 6px !important;',
       '  border: none !important;',
@@ -1290,21 +1294,22 @@
         }
       }
       if (rightActionBtn && !hasHtmlCloseBtn) {
-        let padTarget = rightActionBtn.parentElement;
-        for (let d = 0; padTarget && d < 5 && padTarget !== document.body; d++, padTarget = padTarget.parentElement) {
-          const pr = padTarget.getBoundingClientRect();
-          if (pr && pr.top <= 42 && pr.height >= 28 && pr.height <= 64 && pr.right >= vw - 24 && pr.width >= 160) {
-            break;
+        // Strictly pick ONLY the compact action-button group (height <= 56px, width <= 220px) — NEVER a full-height chat column!
+        let cur = rightActionBtn.parentElement;
+        let bestPad = null;
+        for (let d = 0; cur && d < 4 && cur !== document.body; d++, cur = cur.parentElement) {
+          if (cur === menubarRow) break;
+          const pr = cur.getBoundingClientRect();
+          if (pr && pr.top <= 42 && pr.height >= 16 && pr.height <= 56 && pr.width >= 20 && pr.width <= 260) {
+            bestPad = cur;
           }
         }
-        if (padTarget && padTarget !== document.body && padTarget !== menubarRow) {
-          const prevPads = document.querySelectorAll('[data-agy-win-ctrl-pad="1"]');
-          for (let i = 0; i < prevPads.length; i++) {
-            if (prevPads[i] !== padTarget) prevPads[i].removeAttribute('data-agy-win-ctrl-pad');
-          }
-          if (padTarget.getAttribute('data-agy-win-ctrl-pad') !== '1') {
-            padTarget.setAttribute('data-agy-win-ctrl-pad', '1');
-          }
+        const prevPads = document.querySelectorAll('[data-agy-win-ctrl-pad="1"]');
+        for (let i = 0; i < prevPads.length; i++) {
+          if (prevPads[i] !== bestPad) prevPads[i].removeAttribute('data-agy-win-ctrl-pad');
+        }
+        if (bestPad && bestPad.getAttribute('data-agy-win-ctrl-pad') !== '1') {
+          bestPad.setAttribute('data-agy-win-ctrl-pad', '1');
         }
       }
 
@@ -1328,6 +1333,16 @@
       if (navRow.querySelectorAll('button, [role="button"]').length < 2 && navRow.parentElement) {
         const pr = navRow.parentElement.getBoundingClientRect();
         if (pr && pr.height >= 20 && pr.height <= 56) navRow = navRow.parentElement;
+      }
+      // Trim excess left padding on the navRow (and its immediate topbar wrapper if <= 56px tall) so A-logo aligns flush with "+ Новый чат"
+      if (navRow.getAttribute('data-agy-nav-row') !== '1') navRow.setAttribute('data-agy-nav-row', '1');
+      if (navRow.parentElement && navRow.parentElement !== document.body) {
+        const pRect = navRow.parentElement.getBoundingClientRect();
+        if (pRect && pRect.top <= 8 && pRect.height >= 24 && pRect.height <= 56 && pRect.left <= 4) {
+          if (navRow.parentElement.getAttribute('data-agy-nav-row') !== '1') {
+            navRow.parentElement.setAttribute('data-agy-nav-row', '1');
+          }
+        }
       }
 
       // Never duplicate if Antigravity already renders its native compact logo button here
@@ -1480,10 +1495,10 @@
         document.documentElement.style.setProperty('--agy-chat-canvas-bg', chatCanvasBg);
       }
 
-      syncCompactLogoMenu(vw, btns, hasHtmlCloseBtn);
+      const hasCollapsedMenubar = syncCompactLogoMenu(vw, btns, hasHtmlCloseBtn);
 
       const isTransparentNewChatBar = Boolean(targetNewChat && atmosphereMode === 'full');
-      const isTwoRowHeader = !row1RightBtnRect && (row2MinTop < Infinity || (topStripBottom >= 22 && topStripBottom <= 36));
+      const isTwoRowHeader = !hasCollapsedMenubar && !row1RightBtnRect && (row2MinTop < Infinity || (topStripBottom >= 22 && topStripBottom <= 36));
       const splitX = stageRect && stageRect.left > 40 ? stageRect.left : 0;
 
       if (isTwoRowHeader) {
@@ -1575,7 +1590,7 @@
       barH = clamp(barH, 28, 52);
       syncNativeTitleBarChrome(barH);
 
-      if (isTransparentNewChatBar || !row1RightBtnRect) {
+      if (isTransparentNewChatBar || hasCollapsedMenubar || !row1RightBtnRect) {
         headerSeamEl.style.display = 'none';
         return;
       }

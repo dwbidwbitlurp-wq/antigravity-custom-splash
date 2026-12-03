@@ -820,6 +820,7 @@
     style.id = UI_STYLE_ID;
     style.setAttribute('data-rudex-ignore', '1');
     var S3 = ':not(#rudex-studio-host):not(#rudex-studio-host *):not(#agy-never-match)';
+    var S4 = S3 + ':not(#agy-never-match-2)';
     var CHAT_ROOT = ':is([data-testid="agent-response"], [data-markdown-root], [data-testid="planner-response-text"], [data-testid="user-message-content"])';
     var CHAT_PROSE = ':is([data-testid="agent-response"], [data-markdown-root], [data-testid="planner-response-text"], [data-testid="user-message-content"], [data-testid="conversation-view"], [data-testid="chat-container"], [data-testid="autoscroll-viewport"], main) :is(p, li, blockquote, td, th, dd, dt)';
     var NO_COMP = ':not([data-testid="composer"] *):not([data-rudex-theme-composer="1"] *):not(aside *):not([data-testid="sidebar"] *):not(header *)';
@@ -884,12 +885,39 @@
       '  opacity: 1 !important;',
       '  pointer-events: auto !important;',
       '}',
-      'html:not([data-agy-menubar-open="1"]) body [data-agy-win-ctrl-pad="1"]' + S3 + ' {',
-      '  padding-right: var(--agy-win-ctrl-pad, 122px) !important;',
+      'html:not([data-agy-menubar-open="1"]) body [data-agy-win-ctrl-pad="1"]' + S4 + ' {',
+      '  padding-right: var(--agy-wide-ctrl-pad, var(--agy-win-ctrl-pad, 124px)) !important;',
+      '  box-sizing: border-box !important;',
       '}',
-      'body [data-agy-nav-row="1"]' + S3 + ' {',
-      '  padding-left: 4px !important;',
+      'html:not([data-agy-menubar-open="1"]) body [data-agy-win-ctrl-corner="1"]' + S4 + ' {',
+      '  translate: calc(-1 * var(--agy-win-ctrl-pad, 124px)) 0 !important;',
+      '}',
+      '/* Strip dark native background boxes behind top-row icons (e.g. [|] side-panel button at y < 10px where Rudex stops scanning; 4-ID specificity beats Rudex (3,1,1)) */',
+      'html body [data-agy-clean-top-btn="wrap"]' + S4 + ',',
+      'html body [data-agy-clean-top-btn="wrap"]' + S4 + '::before,',
+      'html body [data-agy-clean-top-btn="wrap"]' + S4 + '::after,',
+      'html body [data-agy-clean-top-btn="btn"]:not(:hover)' + S4 + ',',
+      'html body [data-agy-clean-top-btn="btn"]:not(:hover)' + S4 + ' :where(div, span),',
+      'html body [data-agy-clean-top-btn="btn"]:not(:hover)' + S4 + '::before,',
+      'html body [data-agy-clean-top-btn="btn"]:not(:hover)' + S4 + '::after {',
+      '  background: transparent !important;',
+      '  background-color: transparent !important;',
+      '  background-image: none !important;',
+      '  border-color: transparent !important;',
+      '  box-shadow: none !important;',
+      '  backdrop-filter: none !important;',
+      '  -webkit-backdrop-filter: none !important;',
+      '}',
+      'html body [data-agy-nav-trim="1"]' + S4 + ' {',
+      '  padding-left: 0 !important;',
       '  margin-left: 0 !important;',
+      '  overflow: visible !important;',
+      '}',
+      'html body [data-agy-nav-overflow="1"]' + S4 + ' {',
+      '  overflow: visible !important;',
+      '}',
+      'html body [data-agy-nav-shift="1"]' + S4 + ' {',
+      '  translate: var(--agy-nav-shift-x, 0px) 0 !important;',
       '}',
       '#agy-compact-logo-menu-btn {',
       '  display: inline-flex !important;',
@@ -1225,6 +1253,7 @@
   }
 
   let compactMenuListenerWired = false;
+  let currentNavShiftPx = 0;
   const MENUBAR_LABEL_RE = /^(?:antigravity|file|файл|edit|правка|workspace|рабочая область|view|вид|window|окно|help|справка)$/i;
 
   function syncCompactLogoMenu(vw, allBtns, hasHtmlCloseBtn) {
@@ -1271,49 +1300,224 @@
         return false;
       }
 
-      // 2) Set DPI-accurate right padding for the single-row top bar so right chat icons ([⋮][=][|]) never collide with native — ❐ ×
+      // 2) Set DPI-accurate right padding for the single-row top bar so right chat icons ([⋮][=][|]) sit cleanly left of — ❐ × with ZERO oscillation!
       const dpr = Math.max(1, window.devicePixelRatio || 1);
-      const winCtrlPadPx = hasHtmlCloseBtn ? 0 : (Math.round(140 / dpr) + 12);
+      let winCtrlPadPx = hasHtmlCloseBtn ? 0 : (Math.round(140 / dpr) + 12);
+      if (!hasHtmlCloseBtn) {
+        try {
+          const wco = navigator && navigator.windowControlsOverlay;
+          if (wco && wco.visible && typeof wco.getTitlebarAreaRect === 'function') {
+            const ar = wco.getTitlebarAreaRect();
+            if (ar && ar.width > 120) {
+              const overlayRightW = Math.round(vw - (ar.x + ar.width));
+              if (overlayRightW >= 80 && overlayRightW <= 200) {
+                winCtrlPadPx = overlayRightW + 8;
+              }
+            }
+          }
+        } catch (_) {}
+      }
       if (document.documentElement) {
         document.documentElement.style.setProperty('--agy-win-ctrl-pad', winCtrlPadPx + 'px');
       }
 
-      // Find the top-right chat action container ([⋮][=][|] or [⋮]) and pad it away from — ❐ ×
+      const isMenubarExpanded = Boolean(document.documentElement && document.documentElement.getAttribute('data-agy-menubar-open') === '1');
       const btnList = allBtns || document.querySelectorAll('button, [role="button"]');
-      let rightActionBtn = null;
-      let rightActionX = -1;
-      for (let i = 0; i < btnList.length; i++) {
-        const b = btnList[i];
-        if (!b || b.id === 'agy-compact-logo-menu-btn' || isOwnOverlayNode(b) || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
-        if (menubarRow.contains(b)) continue;
-        const br = b.getBoundingClientRect();
-        if (br.top >= -2 && br.bottom <= 68 && br.right >= vw - 260 && br.width >= 14 && br.width <= 60 && br.height >= 14 && br.height <= 48) {
-          if (br.right > rightActionX) {
-            rightActionX = br.right;
-            rightActionBtn = b;
+
+      if (!isMenubarExpanded) {
+        const topRightBtns = [];
+        for (let i = 0; i < btnList.length; i++) {
+          const b = btnList[i];
+          if (!b || b.id === 'agy-compact-logo-menu-btn' || isOwnOverlayNode(b) || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
+          if (menubarRow.contains(b)) continue;
+          const leftSide = b.closest && b.closest('aside, [data-testid="sidebar"], [data-rudex-bg-sidebar="1"]');
+          if (leftSide) {
+            const lsr = leftSide.getBoundingClientRect();
+            if (!lsr || lsr.left < vw * 0.45) continue;
+          }
+          const br = b.getBoundingClientRect();
+          if (br.top >= -2 && br.bottom <= 64 && br.right >= vw - 380 && br.left >= Math.max(140, vw - 420) && br.width >= 14 && br.width <= 64 && br.height >= 14 && br.height <= 48) {
+            topRightBtns.push(b);
           }
         }
-      }
-      if (rightActionBtn && !hasHtmlCloseBtn) {
-        // Pick the full top chat header bar (strictly height <= 58px so we NEVER touch the full-height chat column,
-        // and widest such header row so ALL three buttons [⋮][=][|] shift together cleanly left of — ❐ ×!)
-        let cur = rightActionBtn.parentElement;
-        let bestPad = null;
-        let bestW = 0;
-        for (let d = 0; cur && d < 8 && cur !== document.body; d++, cur = cur.parentElement) {
-          if (cur === menubarRow) break;
-          const pr = cur.getBoundingClientRect();
-          if (pr && pr.top <= 16 && pr.height >= 24 && pr.height <= 58 && pr.width >= bestW) {
-            bestPad = cur;
-            bestW = pr.width;
+
+        // 2a) Invariant DOM-ancestry right-slot positioning (maps ALL top-right buttons to their shallow <= 64px ancestors — NEVER ping-pongs!)
+        let wideBar = null;
+        const cornerSlots = [];
+        const absCornerSet = new Set();
+        if (!hasHtmlCloseBtn && topRightBtns.length > 0) {
+          const rawSlots = [];
+          for (let i = 0; i < topRightBtns.length; i++) {
+            const btnEl = topRightBtns[i];
+            let cur = btnEl;
+            let highestShallow = null;
+            let stoppedAtAbs = false;
+            for (let d = 0; cur && d < 9 && cur !== document.body && cur !== menubarRow; d++, cur = cur.parentElement) {
+              const pr = cur.getBoundingClientRect();
+              if (pr && pr.top <= 18 && pr.height >= 16 && pr.height <= 64) {
+                highestShallow = cur;
+                let pos = '';
+                try { pos = window.getComputedStyle(cur).position || ''; } catch (_) {}
+                if ((pos === 'absolute' || pos === 'fixed') && pr.width <= 200) {
+                  absCornerSet.add(cur);
+                  stoppedAtAbs = true;
+                  break;
+                }
+              }
+            }
+            const slotEl = highestShallow || btnEl;
+            if (!stoppedAtAbs && slotEl === btnEl) absCornerSet.add(slotEl);
+            if (slotEl && rawSlots.indexOf(slotEl) === -1) {
+              rawSlots.push(slotEl);
+            }
+          }
+          // Keep outermost non-nested slots, EXCEPT never drop an abs/fixed corner slot contained inside a wideBar (padding-right doesn't move abs children!)
+          const slots = rawSlots.filter((s) => !rawSlots.some((other) => {
+            if (other === s || !other.contains(s)) return false;
+            if (absCornerSet.has(s) && !absCornerSet.has(other)) return false;
+            return true;
+          }));
+          for (let i = 0; i < slots.length; i++) {
+            const sr = slots[i].getBoundingClientRect();
+            if (sr && sr.width > 200 && !absCornerSet.has(slots[i])) {
+              if (!wideBar || sr.width > wideBar.getBoundingClientRect().width) wideBar = slots[i];
+            } else if (sr && sr.width <= 200) {
+              cornerSlots.push(slots[i]);
+            }
+          }
+
+          if (wideBar) {
+            const wbr = wideBar.getBoundingClientRect();
+            const wideRightGap = Math.max(0, Math.round(vw - (wbr ? wbr.right : vw)));
+            let cornerExtent = 0;
+            if (cornerSlots.length > 0) {
+              let minUnshiftedLeft = vw;
+              let sumW = 0;
+              for (let i = 0; i < cornerSlots.length; i++) {
+                const csEl = cornerSlots[i];
+                const csr = csEl.getBoundingClientRect();
+                if (!csr) continue;
+                const appliedShift = csEl.getAttribute('data-agy-win-ctrl-corner') === '1' ? winCtrlPadPx : 0;
+                const unshiftedLeft = csr.left + appliedShift;
+                if (unshiftedLeft < minUnshiftedLeft) minUnshiftedLeft = unshiftedLeft;
+                sumW += Math.round(csr.width || 36);
+              }
+              cornerExtent = clamp(Math.max(sumW, Math.round(vw - minUnshiftedLeft)), 28, 160);
+            }
+            const widePadPx = cornerExtent > 0
+              ? clamp(winCtrlPadPx + cornerExtent - wideRightGap + 4, 8, 320)
+              : clamp(winCtrlPadPx - wideRightGap, 8, 220);
+            if (document.documentElement) {
+              document.documentElement.style.setProperty('--agy-wide-ctrl-pad', widePadPx + 'px');
+            }
+            if (wideBar.getAttribute('data-agy-win-ctrl-pad') !== '1') {
+              wideBar.setAttribute('data-agy-win-ctrl-pad', '1');
+            }
+          }
+          for (let i = 0; i < cornerSlots.length; i++) {
+            if (cornerSlots[i].getAttribute('data-agy-win-ctrl-corner') !== '1') {
+              cornerSlots[i].setAttribute('data-agy-win-ctrl-corner', '1');
+            }
+          }
+          // Clean up only detached or no-longer-top-right stale attributes (never ping-pong active ones!)
+          const allPads = document.querySelectorAll('[data-agy-win-ctrl-pad]');
+          for (let i = 0; i < allPads.length; i++) {
+            const el = allPads[i];
+            if (el === wideBar) continue;
+            const r = el.getBoundingClientRect();
+            if (!r || r.height > 68 || r.top > 28 || r.right < vw - 340) el.removeAttribute('data-agy-win-ctrl-pad');
+          }
+          const allCorners = document.querySelectorAll('[data-agy-win-ctrl-corner]');
+          for (let i = 0; i < allCorners.length; i++) {
+            const el = allCorners[i];
+            if (cornerSlots.indexOf(el) !== -1) continue;
+            const r = el.getBoundingClientRect();
+            if (!r || r.height > 68 || r.top > 28 || r.right < vw - 340) el.removeAttribute('data-agy-win-ctrl-corner');
           }
         }
-        const prevPads = document.querySelectorAll('[data-agy-win-ctrl-pad="1"]');
-        for (let i = 0; i < prevPads.length; i++) {
-          if (prevPads[i] !== bestPad) prevPads[i].removeAttribute('data-agy-win-ctrl-pad');
+
+        // 2b) Strip hardcoded dark background boxes behind top-row icons (unconditional on non-colored icon buttons & narrow wrappers so ::before/::after/delayed Rudex CSS can NEVER paint a black box!)
+        const isColoredCta = (el) => {
+          try {
+            const role = el.getAttribute('role') || '';
+            if (role === 'switch' || role === 'checkbox') return true;
+            const cls = typeof el.className === 'string' ? el.className : '';
+            if (/\b(?:bg-primary|bg-blue-|bg-sky-|bg-emerald-|bg-green-|bg-red-|bg-amber-)\b/.test(cls)) return true;
+            const cs = window.getComputedStyle(el);
+            const bg = (cs && cs.backgroundColor) || '';
+            const m = /rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?/.exec(bg);
+            if (m) {
+              const a = m[4] === undefined ? 1 : parseFloat(m[4]);
+              const r = parseInt(m[1], 10), g = parseInt(m[2], 10), bl = parseInt(m[3], 10);
+              if (a >= 0.25 && Math.max(r, g, bl) - Math.min(r, g, bl) > 36) return true;
+            }
+          } catch (_) {}
+          return false;
+        };
+        const isDarkOpaqueBg = (el) => {
+          try {
+            const cs = window.getComputedStyle(el);
+            if (!cs) return false;
+            if (cs.backgroundImage && cs.backgroundImage.indexOf('gradient(') !== -1) return true;
+            const bg = cs.backgroundColor || '';
+            const m = /rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?/.exec(bg);
+            if (!m) return false;
+            const a = m[4] === undefined ? 1 : parseFloat(m[4]);
+            if (a < 0.18) return false;
+            const r = parseInt(m[1], 10), g = parseInt(m[2], 10), bl = parseInt(m[3], 10);
+            const yiq = (r * 299 + g * 587 + bl * 114) / 1000;
+            const chroma = Math.max(r, g, bl) - Math.min(r, g, bl);
+            if (chroma > 36) return false;
+            return isLightMode ? yiq < 135 : yiq < 68;
+          } catch (_) {
+            return false;
+          }
+        };
+        const markCleanTopEl = (el, forceClean) => {
+          if (!el || el === document.body || el === document.documentElement || el === menubarRow || el === wideBar) return;
+          if (isOwnOverlayNode(el) || isInsideProtectedUi(el) || isColoredCta(el)) return;
+          const tag = String(el.tagName || '').toUpperCase();
+          if (tag === 'SVG' || tag === 'PATH' || tag === 'HEADER' || tag === 'MAIN' || tag === 'ASIDE') return;
+          const isBtnEl = tag === 'BUTTON' || el.getAttribute('role') === 'button';
+          const wantVal = isBtnEl ? 'btn' : 'wrap';
+          if (el.getAttribute('data-agy-clean-top-btn') === wantVal) return;
+          if (forceClean || isDarkOpaqueBg(el)) {
+            el.setAttribute('data-agy-clean-top-btn', wantVal);
+          }
+        };
+        for (let i = 0; i < topRightBtns.length; i++) {
+          const b = topRightBtns[i];
+          let cur = b;
+          for (let d = 0; cur && d < 5 && cur !== document.body && cur !== menubarRow && cur !== wideBar; d++, cur = cur.parentElement) {
+            const cr = cur.getBoundingClientRect();
+            if (!cr || cr.height > 64 || cr.width > 240 || cr.top > 18) break;
+            markCleanTopEl(cur, d === 0 || cr.width <= 120);
+          }
+          const innerNodes = b.querySelectorAll('div, span');
+          for (let k = 0; k < innerNodes.length && k < 8; k++) {
+            markCleanTopEl(innerNodes[k], true);
+          }
+          if (typeof document.elementsFromPoint === 'function') {
+            const br = b.getBoundingClientRect();
+            const cx = clamp(Math.round(br.left + br.width * 0.5), 1, vw - 1);
+            const cy = clamp(Math.round(br.top + br.height * 0.5), 1, 60);
+            const hits = document.elementsFromPoint(cx, cy);
+            for (let h = 0; h < hits.length && h < 12; h++) {
+              const he = hits[h];
+              if (!he || he === wideBar || he === menubarRow || isOwnOverlayNode(he) || isInsideProtectedUi(he)) continue;
+              const hr = he.getBoundingClientRect();
+              if (hr && hr.top <= 18 && hr.height <= 64 && hr.width <= 240) {
+                markCleanTopEl(he, hr.width <= 120);
+              }
+            }
+          }
         }
-        if (bestPad && bestPad.getAttribute('data-agy-win-ctrl-pad') !== '1') {
-          bestPad.setAttribute('data-agy-win-ctrl-pad', '1');
+        for (let i = 0; i < cornerSlots.length; i++) {
+          markCleanTopEl(cornerSlots[i], true);
+          const cNodes = cornerSlots[i].querySelectorAll('div, span, button, [role="button"]');
+          for (let k = 0; k < cNodes.length && k < 12; k++) {
+            markCleanTopEl(cNodes[k], true);
+          }
         }
       }
 
@@ -1325,7 +1529,7 @@
         if (!b || b.id === 'agy-compact-logo-menu-btn' || isOwnOverlayNode(b) || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
         if (menubarRow.contains(b)) continue;
         const br = b.getBoundingClientRect();
-        if (br.top >= -2 && br.bottom <= 74 && br.left >= 0 && br.left <= 240 && br.width >= 16 && br.width <= 48 && br.height >= 16 && br.height <= 48) {
+        if (br.top >= -2 && br.bottom <= 74 && br.left >= -4 && br.left <= 240 && br.width >= 16 && br.width <= 48 && br.height >= 16 && br.height <= 48) {
           if (br.left < leftmostNavX) {
             leftmostNavX = br.left;
             leftmostNavBtn = b;
@@ -1334,20 +1538,23 @@
       }
       if (!leftmostNavBtn || !leftmostNavBtn.parentElement) return true;
       let navRow = leftmostNavBtn.parentElement;
-      if (navRow.querySelectorAll('button, [role="button"]').length < 2 && navRow.parentElement) {
+      for (let step = 0; step < 2 && navRow.querySelectorAll('button, [role="button"]').length < 2 && navRow.parentElement; step++) {
         const pr = navRow.parentElement.getBoundingClientRect();
-        if (pr && pr.height >= 20 && pr.height <= 56) navRow = navRow.parentElement;
+        if (pr && pr.height >= 20 && pr.height <= 64) navRow = navRow.parentElement;
+        else break;
       }
-      // Trim excess left padding on navRow and up to 2 shallow topbar wrappers (strictly height <= 58px) so A-logo aligns flush left!
+
+      // Trim excess left padding on navRow and up to 2 shallow wrappers (never toggling between outer/inner, zero jitter!)
       let navWalk = navRow;
-      for (let d = 0; navWalk && d < 3 && navWalk !== document.body; d++, navWalk = navWalk.parentElement) {
+      for (let d = 0; navWalk && d < 4 && navWalk !== document.body && navWalk !== menubarRow; d++, navWalk = navWalk.parentElement) {
+        const tag = String(navWalk.tagName || '').toUpperCase();
+        if (tag === 'ASIDE' || navWalk.getAttribute('data-testid') === 'sidebar' || navWalk.getAttribute('data-rudex-bg-sidebar') === '1') break;
         const nr = navWalk.getBoundingClientRect();
-        if (nr && nr.top <= 12 && nr.height >= 20 && nr.height <= 58 && nr.left <= 20) {
-          if (navWalk.getAttribute('data-agy-nav-row') !== '1') {
-            navWalk.setAttribute('data-agy-nav-row', '1');
-          }
-        } else {
-          break;
+        if (!nr || nr.top > 18 || nr.height < 16 || nr.height > 64) break;
+        if (d < 3 && nr.width <= 420) {
+          if (navWalk.getAttribute('data-agy-nav-trim') !== '1') navWalk.setAttribute('data-agy-nav-trim', '1');
+        } else if (nr.left > 10) {
+          if (navWalk.getAttribute('data-agy-nav-overflow') !== '1') navWalk.setAttribute('data-agy-nav-overflow', '1');
         }
       }
 
@@ -1383,6 +1590,25 @@
         navRow.insertBefore(btn, navRow.firstChild);
       }
 
+      // Algebraically invariant left alignment: land #agy-compact-logo-menu-btn flush at x=8px (A-glyph at x=11px, matching "+ Новый чат" & reference) with ZERO jitter!
+      const logoBtnNow = document.getElementById('agy-compact-logo-menu-btn');
+      if (logoBtnNow) {
+        const hasShift = navRow.getAttribute('data-agy-nav-shift') === '1';
+        const appliedShift = hasShift ? currentNavShiftPx : 0;
+        const lr = logoBtnNow.getBoundingClientRect();
+        if (lr && lr.width > 0) {
+          const naturalLeft = Math.round(lr.left - appliedShift);
+          const desiredShift = clamp(8 - naturalLeft, -96, 16);
+          if (!hasShift || Math.abs(desiredShift - appliedShift) >= 2) {
+            currentNavShiftPx = desiredShift;
+            if (document.documentElement) {
+              document.documentElement.style.setProperty('--agy-nav-shift-x', desiredShift + 'px');
+            }
+            navRow.setAttribute('data-agy-nav-shift', '1');
+          }
+        }
+      }
+
       if (!compactMenuListenerWired) {
         compactMenuListenerWired = true;
         window.addEventListener('pointerdown', (ev) => {
@@ -1410,7 +1636,7 @@
     try {
       const vw = window.innerWidth || 1280;
 
-      // 1) Detect if HTML custom close/window buttons exist at extreme top-right edge (Insiders only)
+      // 1) Detect if HTML custom close/window buttons exist at extreme top-right edge (Insiders only — NEVER mistake [|] side-panel toggle for Close!)
       const btns = document.querySelectorAll('button, [role="button"]');
       let hasHtmlCloseBtn = false;
       let htmlWinCtrlMinLeft = vw;
@@ -1419,7 +1645,10 @@
         if (!b || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
         const br = b.getBoundingClientRect();
         if (br.top <= 8 && br.bottom <= 52 && br.right >= vw - 8 && br.width >= 24 && br.width <= 70) {
-          hasHtmlCloseBtn = true;
+          const lbl = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.getAttribute('data-testid') || '')).toLowerCase();
+          if (/\b(close|закрыть)\b/.test(lbl) && !/(panel|sidebar|drawer|tab|chat|панел|боков|вкладк)/.test(lbl)) {
+            hasHtmlCloseBtn = true;
+          }
         }
       }
       if (hasHtmlCloseBtn) {

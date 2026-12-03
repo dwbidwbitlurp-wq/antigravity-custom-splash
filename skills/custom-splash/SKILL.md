@@ -35,9 +35,9 @@ Run `scripts/install.js`:
 
 ### 2. Full 1-to-1 Author Setup (Rudex + Winter Plugin + Author Preset)
 
-1. Check if Rudex is installed (`<Antigravity>/resources/app/rudex-patch-meta.json`). If missing, install Rudex first (`https://github.com/Ivan0967pro/Rudex`).
-2. Run `scripts/install.js --with-preset` (also registers `"Winter Dark Claude"` and backs up the user's previous setup as `"Мой прежний стиль"` inside Rudex Studio -> Presets, including layout, mini-widget, fonts, colors, inline edit badge, and element overrides while preserving `displayName`).
-3. Verify with `scripts/install.js --status` (`Active dist patched: YES`, `Global plugin installed: ...`) and ask the user to restart Antigravity once.
+1. Check if Rudex is installed (`<Antigravity>/resources/app/rudex-patch-meta.json`). If missing, install Rudex first (`https://github.com/Ivan0967pro/Rudex`) with restart disabled while running inside Antigravity (`RUDEX_NO_RESTART=1` on Windows PowerShell or `--no-restart` on macOS/Linux, or run Rudex's `skills/rudex/scripts/install.js` directly) so Antigravity does not close before step 2.
+2. Run `scripts/install.js --with-preset` (safely layers on top of Rudex's `resources/app` even if `app.asar` is still locked waiting for restart, and registers `"Winter Dark Claude"` + backs up existing Rudex settings as `"Мой прежний стиль"` while preserving `displayName`).
+3. Verify with `scripts/install.js --status` (`Active dist patched: YES`, `Global plugin installed: ...`) and ask the user to restart Antigravity once (or run Rudex's activator if Rudex printed `LOCKED_NEEDS_ACTIVATOR`).
 
 ### 3. Apply or Restore Author Rudex Preset Independently
 

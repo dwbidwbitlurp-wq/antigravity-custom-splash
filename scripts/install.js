@@ -128,8 +128,9 @@ function printStatus(info) {
   const pluginDir = path.join(core.getPluginsBaseDir(), "custom-splash");
   const distDir = path.join(info.resourcesDir || "", "app", "dist");
   const hasPlugin = fs.existsSync(path.join(pluginDir, "plugin.json"));
+  const hasRudexApp = info.found && fs.existsSync(path.join(info.appDir, "rudex-patch-meta.json"));
   const synced =
-    info.found && fs.existsSync(distDir) && !fs.existsSync(info.asarPath)
+    info.found && fs.existsSync(distDir) && (!fs.existsSync(info.asarPath) || hasRudexApp)
       ? core.isDistSynced(core.resolveAssetsDir(path.join(REPO_ROOT, "assets")), distDir)
       : false;
 
@@ -189,8 +190,9 @@ function run() {
     }
   }
   const distInApp = path.join(info.appDir, "dist");
-  // Case A: resources/app already unpacked and active (e.g. with Rudex or prior standalone install)
-  if (!fs.existsSync(info.asarPath) && fs.existsSync(path.join(distInApp, "preload.js"))) {
+  const hasRudexApp = fs.existsSync(path.join(info.appDir, "rudex-patch-meta.json"));
+  // Case A: resources/app already unpacked (with Rudex — including staged before first restart while app.asar is locked — or prior standalone install)
+  if ((!fs.existsSync(info.asarPath) || hasRudexApp) && fs.existsSync(path.join(distInApp, "preload.js"))) {
     const res = core.patchDistDir(distInApp, activeAssetsDir);
     if (!res.ok) {
       console.log(`STATUS=${res.status}`);
@@ -198,6 +200,9 @@ function run() {
     }
     console.log(`OVERLAY=${res.overlay}`);
     console.log(`PRELOAD=${res.preload}`);
+    if (hasRudexApp && fs.existsSync(info.asarPath)) {
+      console.log("RUDEX_PENDING_RESTART=YES");
+    }
     console.log("STATUS=ACTIVATED");
     return;
   }

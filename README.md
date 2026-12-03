@@ -16,7 +16,7 @@
 Настрой мне Google Antigravity 2.0 точно 1-в-1 (Rudex + зимний плагин + авторский визуальный пресет). Действуй строго по шагам:
 
 1. Проверь, установлен ли Rudex (наличие rudex-patch-meta.json внутри папки resources/app у Antigravity).
-   Если Rudex ещё не установлен — сначала установи его из https://github.com/Ivan0967pro/Rudex по его инструкции.
+   Если Rudex ещё не установлен — сначала установи его из https://github.com/Ivan0967pro/Rudex БЕЗ автоперезапуска (на Windows установи $env:RUDEX_NO_RESTART='1' перед запуском установщика или запусти его install.js напрямую; на macOS/Linux используй --no-restart), чтобы Antigravity не закрылся до шага 2.
 2. Затем скачай или клонируй https://github.com/dwbidwbitlurp-wq/antigravity-custom-splash и запусти:
    node scripts/install.js --with-preset
    (Если node не установлен на PATH, запусти через встроенный Antigravity с переменными ELECTRON_RUN_AS_NODE=1 и ELECTRON_NO_ASAR=1.)

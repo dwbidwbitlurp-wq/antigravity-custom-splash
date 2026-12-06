@@ -46,9 +46,11 @@ Run `scripts/install.js`:
 - Restore previous Rudex settings:
   `node "<skill_dir>/../../scripts/apply-preset.js" --restore`
 
-### 4. Check Status
+### 4. Check Status or Force Update from GitHub
 
-Run `scripts/install.js --status`.
+- Check status: `scripts/install.js --status`
+- Force immediate update check from GitHub (silent background auto-update also runs automatically every 6 hours without touching user settings or `displayName`; disable via `AGY_CUSTOM_SPLASH_NO_AUTO_UPDATE=1`):
+  `node "<skill_dir>/../../scripts/auto-update.js" --force`
 
 ### 5. Uninstall
 

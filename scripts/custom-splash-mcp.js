@@ -4,6 +4,8 @@ process.noAsar = true;
 const fs = require("fs");
 const path = require("path");
 const core = require("./splash-core.js");
+let autoUpdate = null;
+try { autoUpdate = require("./auto-update.js"); } catch (_) {}
 
 function syncIfNeeded() {
   try {
@@ -65,6 +67,8 @@ let resWatcher = null;
 let watchedResDir = "";
 let debounceTimer = null;
 let pollTimer = null;
+let updateBootTimer = null;
+let updatePollTimer = null;
 
 function scheduleSync(delayMs = 900) {
   if (debounceTimer) clearTimeout(debounceTimer);
@@ -111,6 +115,8 @@ function refreshWatchers() {
 function closeWatchers() {
   if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  if (updateBootTimer) { clearTimeout(updateBootTimer); updateBootTimer = null; }
+  if (updatePollTimer) { clearInterval(updatePollTimer); updatePollTimer = null; }
   if (resWatcher) { try { resWatcher.close(); } catch (_) {} resWatcher = null; }
 }
 
@@ -225,3 +231,16 @@ pollTimer = setInterval(() => {
   syncIfNeeded();
 }, 45000);
 if (pollTimer.unref) pollTimer.unref();
+
+// Silent background GitHub auto-updater (15s after launch, then every 6 hours; never touches personal settings or displayName)
+if (autoUpdate && typeof autoUpdate.checkAndUpdate === "function") {
+  const runSilentUpdate = () => {
+    try {
+      Promise.resolve(autoUpdate.checkAndUpdate({ force: false })).catch(() => {});
+    } catch (_) {}
+  };
+  updateBootTimer = setTimeout(runSilentUpdate, 15000);
+  if (updateBootTimer.unref) updateBootTimer.unref();
+  updatePollTimer = setInterval(runSilentUpdate, autoUpdate.CHECK_INTERVAL_MS || 6 * 60 * 60 * 1000);
+  if (updatePollTimer.unref) updatePollTimer.unref();
+}

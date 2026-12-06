@@ -51,6 +51,7 @@ function syncPluginToGlobalConfig() {
       "scripts/uninstall.js",
       "scripts/custom-splash-hook.js",
       "scripts/custom-splash-mcp.js",
+      "scripts/auto-update.js",
     ]) {
       const p = path.join(targetDir, rel);
       try { if (fs.existsSync(p)) fs.chmodSync(p, 0o755); } catch (_) {}

@@ -3,7 +3,10 @@ process.noAsar = true;
 
 const fs = require("fs");
 const path = require("path");
+const cp = require("child_process");
 const core = require("./splash-core.js");
+let autoUpdate = null;
+try { autoUpdate = require("./auto-update.js"); } catch (_) {}
 
 function drainStdinSafe() {
   try {
@@ -27,10 +30,26 @@ function main() {
     ) {
       continue;
     }
-    if (core.isDistSynced(assetsDir, distDir)) return;
+    if (core.isDistSynced(assetsDir, distDir)) break;
     core.patchDistDir(distDir, assetsDir);
-    return;
+    break;
   }
+
+  // Non-blocking background auto-update check (only spawns when 6h interval elapsed; never delays hook exit)
+  try {
+    if (autoUpdate && typeof autoUpdate.shouldCheckNow === "function" && autoUpdate.shouldCheckNow(autoUpdate.readState(), false)) {
+      const updaterScript = path.join(__dirname, "auto-update.js");
+      if (fs.existsSync(updaterScript)) {
+        const child = cp.spawn(process.execPath, [updaterScript, "--quiet"], {
+          detached: true,
+          stdio: "ignore",
+          windowsHide: true,
+          env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", ELECTRON_NO_ASAR: "1" },
+        });
+        if (child && child.unref) child.unref();
+      }
+    }
+  } catch (_) {}
 }
 
 try {

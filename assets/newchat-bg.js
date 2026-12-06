@@ -306,22 +306,29 @@
       height: Math.max(240, vh - stageTop),
     };
 
-    // Determine whether we are on the true empty New Chat screen
+    // Determine whether we are on the true empty New Chat screen (including `/?project=<uuid>` from "+ New Chat" or project "+")
     let isNewChat = false;
-    if (composer && compRect && compRect.width >= 180) {
-      const userMsgs = document.querySelectorAll('[data-testid="user-message-content"]');
-      const agentResps = document.querySelectorAll('[data-testid="agent-response"]');
-      if ((!userMsgs || userMsgs.length === 0) && (!agentResps || agentResps.length === 0)) {
-        let hasUuidRoute = false;
-        try {
-          const pathStr = String(window.location.pathname || '') + String(window.location.search || '') + String(window.location.hash || '');
-          const cleanPath = pathStr.replace(/([?&#](?:token|bootstrap|bootstrapToken)=[^&#]*)/gi, '');
-          if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(cleanPath)) {
-            hasUuidRoute = true;
-          }
-        } catch (_) {}
-        if (!hasUuidRoute) isNewChat = true;
-      }
+    const hasVisibleHomeGreeting = Boolean(
+      (() => {
+        const g = document.querySelector('[data-testid="home-greeting"], [data-rudex-greeting="1"], .agy-home');
+        return g && isElementVisible(g);
+      })()
+    );
+    const userMsgs = document.querySelectorAll('[data-testid="user-message-content"]');
+    const agentResps = document.querySelectorAll('[data-testid="agent-response"]');
+    const hasConversationMessages = Boolean((userMsgs && userMsgs.length > 0) || (agentResps && agentResps.length > 0));
+    if (!hasConversationMessages && hasVisibleHomeGreeting) {
+      isNewChat = true;
+    } else if (!hasConversationMessages && composer && compRect && compRect.width >= 180) {
+      let hasConversationUuidInPath = false;
+      try {
+        // Check ONLY pathname (not ?project=<uuid> query string!) so "+ New Chat" & project "+" (`/?project=<uuid>`) always get New Chat animation!
+        const pn = String(window.location.pathname || '');
+        if (/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/|$)/i.test(pn)) {
+          hasConversationUuidInPath = true;
+        }
+      } catch (_) {}
+      if (!hasConversationUuidInPath) isNewChat = true;
     }
 
     const greetingRect = findGreetingRect(isNewChat);
@@ -1013,6 +1020,38 @@
       'html:not([data-agy-menubar-open="1"]) body [data-side-panel-strip][data-agy-strip-pad="1"]' + S4 + ' {',
       '  padding-right: var(--agy-strip-pad-right, 220px) !important;',
       '}',
+      '/* Vertically center HTML window controls (— ❐ ×) on the exact same centerline as top-bar buttons when menubar is collapsed */',
+      'html:not([data-agy-menubar-open="1"]) body [data-testid="custom-window-controls"]' + S4 + ',',
+      'html:not([data-agy-menubar-open="1"]) body [data-window-controls]' + S4 + ' {',
+      '  height: var(--agy-win-ctrl-bar-h, 40px) !important;',
+      '  padding-top: 0 !important;',
+      '  padding-bottom: 0 !important;',
+      '  align-items: center !important;',
+      '}',
+      '/* Strip Rudex nav[aria-label] sidebar background mistakenly painted behind chat title breadcrumbs ("misc / Chat Title") */',
+      'html body nav[aria-label="Breadcrumb"]' + S4 + ',',
+      'html body nav[aria-label="Breadcrumb"]' + S4 + ' :where(ol, li, a, button, span):not(:hover),',
+      'html body [data-testid="pane-title-bar"] nav' + S4 + ',',
+      'html body [data-rudex-bg-header="1"] nav' + S4 + ' {',
+      '  background: transparent !important;',
+      '  background-color: transparent !important;',
+      '  background-image: none !important;',
+      '  border: none !important;',
+      '  border-color: transparent !important;',
+      '  box-shadow: none !important;',
+      '  backdrop-filter: none !important;',
+      '  -webkit-backdrop-filter: none !important;',
+      '}',
+      '/* Keep "+ New Chat" button clean & transparent when inactive (no raised dark pill box/border until active or hovered) */',
+      'html:not([data-agy-winter-newchat="1"]) body [data-testid="new-conversation-button"]:not(:hover):not([aria-current="page"]):not([data-active="true"])' + S4 + ' {',
+      '  background: transparent !important;',
+      '  background-color: transparent !important;',
+      '  background-image: none !important;',
+      '  border-color: transparent !important;',
+      '  box-shadow: none !important;',
+      '  --tw-ring-shadow: 0 0 #0000 !important;',
+      '  --tw-ring-color: transparent !important;',
+      '}',
       '/* Strip dark native background boxes behind top-row icons (e.g. [|] side-panel button at y < 10px where Rudex stops scanning; 4-ID specificity beats Rudex (3,1,1)) */',
       'html body [data-agy-clean-top-btn="wrap"]' + S4 + ',',
       'html body [data-agy-clean-top-btn="wrap"]' + S4 + '::before,',
@@ -1473,6 +1512,7 @@
 
       const isMenubarExpanded = Boolean(document.documentElement && document.documentElement.getAttribute('data-agy-menubar-open') === '1');
       const btnList = allBtns || document.querySelectorAll('button, [role="button"]');
+      let row1RightRefBtn = null;
       const containsAnyWinCtrl = (el) => {
         if (!el || winCtrlList.length === 0) return false;
         for (let wi = 0; wi < winCtrlList.length; wi++) {
@@ -1535,6 +1575,7 @@
           }
         }
 
+        if (topRightBtns.length > 0) row1RightRefBtn = topRightBtns[topRightBtns.length - 1];
         // 2a) Uniform pure-translate shift for all top-right chat action buttons (never alters layout width, never crooked, never oscillates!)
         const shiftTargets = [];
         const neededShiftPx = (topRightBtns.length > 0 && maxUnshiftedRight > safeRightLimit)
@@ -1715,6 +1756,17 @@
         }
       }
       if (!leftmostNavBtn || !leftmostNavBtn.parentElement) return true;
+      // Align HTML window controls (— ❐ ×) vertically to the exact centerline of Row-1 buttons
+      try {
+        const refBtn = row1RightRefBtn || leftmostNavBtn;
+        if (refBtn && document.documentElement) {
+          const rr = refBtn.getBoundingClientRect();
+          if (rr && rr.height >= 14 && rr.height <= 44 && rr.top >= 0 && rr.bottom <= 52) {
+            const targetBarH = clamp(Math.round((rr.top + rr.height * 0.5) * 2), 32, 48);
+            document.documentElement.style.setProperty('--agy-win-ctrl-bar-h', targetBarH + 'px');
+          }
+        }
+      } catch (_) {}
       let navRow = leftmostNavBtn.parentElement;
       for (let step = 0; step < 2 && navRow.querySelectorAll('button, [role="button"]').length < 2 && navRow.parentElement; step++) {
         const pr = navRow.parentElement.getBoundingClientRect();
@@ -3429,8 +3481,17 @@
     } catch (_) {}
 
     window.addEventListener('resize', () => scheduleRefresh(80), { passive: true });
-    window.addEventListener('popstate', () => scheduleRefresh(80), { passive: true });
-    window.addEventListener('hashchange', () => scheduleRefresh(80), { passive: true });
+    window.addEventListener('popstate', () => scheduleRefresh(40), { passive: true });
+    window.addEventListener('hashchange', () => scheduleRefresh(40), { passive: true });
+    window.addEventListener('click', (ev) => {
+      try {
+        const t = ev && ev.target;
+        if (t && t.closest && t.closest('[data-testid="new-conversation-button"], [data-testid="project-header-container"], [data-testid="conversation-row-sidebar"]')) {
+          scheduleRefresh(40);
+          window.setTimeout(() => refreshState(), 180);
+        }
+      } catch (_) {}
+    }, { capture: true, passive: true });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) stopLoop();
       else if (atmosphereMode !== 'off') startLoop();

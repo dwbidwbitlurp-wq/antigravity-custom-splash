@@ -1010,6 +1010,9 @@
       '  translate: calc(-1 * var(--agy-win-ctrl-shift, 0px)) 0 !important;',
       '  transition-property: background-color, border-color, color, opacity !important;',
       '}',
+      'html:not([data-agy-menubar-open="1"]) body [data-side-panel-strip][data-agy-strip-pad="1"]' + S4 + ' {',
+      '  padding-right: var(--agy-strip-pad-right, 220px) !important;',
+      '}',
       '/* Strip dark native background boxes behind top-row icons (e.g. [|] side-panel button at y < 10px where Rudex stops scanning; 4-ID specificity beats Rudex (3,1,1)) */',
       'html body [data-agy-clean-top-btn="wrap"]' + S4 + ',',
       'html body [data-agy-clean-top-btn="wrap"]' + S4 + '::before,',
@@ -1502,13 +1505,18 @@
         const row1MaxTop = Math.min(22, Math.max(12, winCtrlBottom - 8));
         const row1MaxBottom = winCtrlBottom + 10;
 
+        const isInsideTabStrip = (el) => Boolean(
+          el && el.closest && el.closest('[data-side-panel-strip], .agy-aux-tab, [role="tab"], [role="tablist"], [data-testid="side-panel-new-tab-button"]')
+        );
+        const rightCaptureLeft = Math.max(vw - 220, safeRightLimit - 96);
         const topRightBtns = [];
         let maxUnshiftedRight = 0;
+        let minUnshiftedLeft = Infinity;
         for (let i = 0; i < btnList.length; i++) {
           const b = btnList[i];
           if (!b || b.id === 'agy-compact-logo-menu-btn' || isOwnOverlayNode(b) || isInsideProtectedUi(b) || !isElementVisible(b)) continue;
           if (b.getAttribute('data-agy-win-ctrl-btn') === '1' || (htmlWinCtrlSet && htmlWinCtrlSet.has(b))) continue;
-          if (menubarRow.contains(b)) continue;
+          if (menubarRow.contains(b) || isInsideTabStrip(b)) continue;
           const leftSide = b.closest && b.closest('aside, [data-testid="sidebar"], [data-rudex-bg-sidebar="1"]');
           if (leftSide) {
             const lsr = leftSide.getBoundingClientRect();
@@ -1519,9 +1527,11 @@
           if (br.top < -2 || br.top > row1MaxTop || br.bottom > row1MaxBottom) continue;
           const alreadyShifted = Boolean(b.closest && b.closest('[data-agy-win-ctrl-shift="1"]'));
           const unshiftedRight = br.right + (alreadyShifted ? currentRightShiftPx : 0);
-          if (unshiftedRight >= vw - 260 && unshiftedRight <= vw + 8) {
+          const unshiftedLeft = br.left + (alreadyShifted ? currentRightShiftPx : 0);
+          if (unshiftedRight >= rightCaptureLeft && unshiftedRight <= vw + 8) {
             topRightBtns.push(b);
             if (unshiftedRight > maxUnshiftedRight) maxUnshiftedRight = unshiftedRight;
+            if (unshiftedLeft < minUnshiftedLeft) minUnshiftedLeft = unshiftedLeft;
           }
         }
 
@@ -1544,9 +1554,9 @@
             let cur = btnEl;
             let highestNarrow = btnEl;
             for (let d = 0; cur && d < 6 && cur !== document.body && cur !== menubarRow; d++, cur = cur.parentElement) {
-              if (containsAnyWinCtrl(cur)) break;
+              if (containsAnyWinCtrl(cur) || isInsideTabStrip(cur)) break;
               const pr = cur.getBoundingClientRect();
-              if (!pr || pr.top > 28 || pr.height < 14 || pr.height > 64 || pr.width > 240) break;
+              if (!pr || pr.top > 28 || pr.height < 14 || pr.height > 64 || pr.width > 160) break;
               highestNarrow = cur;
             }
             if (rawTargets.indexOf(highestNarrow) === -1) rawTargets.push(highestNarrow);
@@ -1565,7 +1575,7 @@
             }
             // If parent is a narrow right rail (<= 240px), ensure overflow: visible so translated button is never clipped
             const par = t.parentElement;
-            if (par && par !== document.body && par !== menubarRow) {
+            if (par && par !== document.body && par !== menubarRow && !isInsideTabStrip(par)) {
               const pr = par.getBoundingClientRect();
               if (pr && pr.width <= 240 && par.getAttribute('data-agy-nav-overflow') !== '1') {
                 par.setAttribute('data-agy-nav-overflow', '1');
@@ -1579,6 +1589,28 @@
             allShifted[i].removeAttribute('data-agy-win-ctrl-shift');
           }
         }
+
+        // Reserve padding-right on [data-side-panel-strip] so tabs & '+' stop cleanly before the shifted [⤢][◫] cluster
+        try {
+          const strips = document.querySelectorAll('[data-side-panel-strip]');
+          const shiftedClusterLeft = (minUnshiftedLeft < Infinity && currentRightShiftPx > 0)
+            ? (minUnshiftedLeft - currentRightShiftPx)
+            : safeRightLimit;
+          const desiredStripPad = clamp(Math.ceil(vw - shiftedClusterLeft) + 12, 140, 320);
+          if (document.documentElement && currentRightShiftPx > 0) {
+            document.documentElement.style.setProperty('--agy-strip-pad-right', desiredStripPad + 'px');
+          }
+          for (let i = 0; i < strips.length; i++) {
+            const sp = strips[i];
+            const sr = sp.getBoundingClientRect();
+            const needsPad = currentRightShiftPx > 0 && sr && sr.width > 120 && sr.right >= vw - 24 && sr.top <= row1MaxTop;
+            if (needsPad) {
+              if (sp.getAttribute('data-agy-strip-pad') !== '1') sp.setAttribute('data-agy-strip-pad', '1');
+            } else if (sp.hasAttribute('data-agy-strip-pad')) {
+              sp.removeAttribute('data-agy-strip-pad');
+            }
+          }
+        } catch (_) {}
 
         // 2b) Strip hardcoded dark background boxes behind top-row icons (unconditional on non-colored icon buttons & narrow wrappers so ::before/::after/delayed Rudex CSS can NEVER paint a black box!)
         const isColoredCta = (el) => {

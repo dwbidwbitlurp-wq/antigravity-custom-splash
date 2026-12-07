@@ -1132,6 +1132,13 @@
       '  stroke-linecap: round !important;',
       '  transition: stroke-dashoffset 420ms cubic-bezier(0.22, 1, 0.36, 1), stroke 220ms ease !important;',
       '}',
+      '@keyframes agy-quota-ring-pulse {',
+      '  0%, 100% { opacity: 1; }',
+      '  50% { opacity: 0.52; }',
+      '}',
+      '.agy-quota-ring-btn[data-refreshing="1"] .agy-quota-ring-arc {',
+      '  animation: agy-quota-ring-pulse 1.05s ease-in-out infinite !important;',
+      '}',
       '#agy-quota-ring-popover {',
       '  position: fixed !important;',
       '  z-index: 9500 !important;',
@@ -3349,6 +3356,779 @@
     return null;
   }
 
+  function getWebFrame() {
+    try {
+      if (typeof electron_1 !== 'undefined' && electron_1 && electron_1.webFrame) {
+        return electron_1.webFrame;
+      }
+      if (typeof require === 'function') {
+        const elMod = require('electron');
+        if (elMod && elMod.webFrame) return elMod.webFrame;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  // Self-contained Main-World Bridge (executed via webFrame.executeJavaScript at document-start):
+  // 1) Mendel Startup Hydration Guard: if GetMendelFlags returns an empty experiments[] right after
+  //    app boot (while Language Server is still finishing loadCodeAssist), retries the 5-min Mendel
+  //    poll briefly (+1.8s/+3.8s/+6.8s/+11s/+18s) and stops immediately once real flags arrive.
+  // 2) Live Quota Refresher: calls LanguageServerService/RetrieveUserQuotaSummary with
+  //    { forceRefresh: true } — the exact same RPC as clicking Refresh in Settings -> Models —
+  //    via observed local fetch auth headers or open /connect-websocket, on hover and every 15s.
+  function agyCsMainWorldBridge() {
+    'use strict';
+    if (window.__AGY_CS_MW_BRIDGE_V1__) return;
+    window.__AGY_CS_MW_BRIDGE_V1__ = true;
+
+    try {
+      var host = String((window.location && window.location.hostname) || '').toLowerCase();
+      var proto = String((window.location && window.location.protocol) || '').toLowerCase();
+      var isLocal = !host || host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || proto === 'file:' || proto === 'about:';
+      if (!isLocal) return;
+    } catch (_) {}
+
+    var LS_PREFIX = '/exa.language_server_pb.LanguageServerService/';
+    var QUOTA_PROC = '/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary';
+    var MENDEL_PROC = '/exa.language_server_pb.LanguageServerService/GetMendelFlags';
+
+    var bootAt = Date.now();
+    var mendelHydrated = false;
+    var mendelRetriesScheduled = false;
+    var mendelRetryTimers = [];
+    var mendelPollFns = new Map();
+
+    var lsFetchAuth = null; // { origin, headers, credentials, savedAt }
+    var lastQuotaReqExtra = null;
+    var activeConnectWs = null;
+    var syntheticWsPending = new Map(); // sid -> { resolve, timer, locale }
+    var mendelWsSids = new Set();
+    var quotaWsSids = new Set();
+    var wsSeq = 0;
+    var quotaRefreshInflight = null;
+
+    var origSetInterval = typeof window.setInterval === 'function' ? window.setInterval.bind(window) : null;
+    var origClearInterval = typeof window.clearInterval === 'function' ? window.clearInterval.bind(window) : null;
+    var origSetTimeout = typeof window.setTimeout === 'function' ? window.setTimeout.bind(window) : null;
+    var origClearTimeout = typeof window.clearTimeout === 'function' ? window.clearTimeout.bind(window) : null;
+
+    function postToPreload(kind, payload) {
+      try {
+        window.postMessage({ __agyCsBridge: kind, payload: payload || {} }, '*');
+      } catch (_) {}
+    }
+
+    function clearMendelRetryTimers() {
+      for (var i = 0; i < mendelRetryTimers.length; i += 1) {
+        try { if (origClearTimeout) origClearTimeout(mendelRetryTimers[i]); } catch (_) {}
+      }
+      mendelRetryTimers.length = 0;
+    }
+
+    function scheduleMendelStartupRetries() {
+      if (mendelHydrated || mendelRetriesScheduled || !origSetTimeout) return;
+      if (Date.now() - bootAt > 30000) return;
+      mendelRetriesScheduled = true;
+      var delays = [1800, 3800, 6800, 11000, 18000];
+      for (var i = 0; i < delays.length; i += 1) {
+        (function (ms) {
+          var tid = origSetTimeout(function () {
+            if (mendelHydrated) return;
+            try { if (document && document.hidden) return; } catch (_) {}
+            if (mendelPollFns.size === 0) return;
+            var fns = Array.from(mendelPollFns.values());
+            for (var k = 0; k < fns.length; k += 1) {
+              try { if (typeof fns[k] === 'function') fns[k](); } catch (_) {}
+            }
+          }, ms);
+          mendelRetryTimers.push(tid);
+        })(delays[i]);
+      }
+    }
+
+    function inspectMendelPayload(obj) {
+      if (!obj || typeof obj !== 'object') return;
+      var cfg = obj.experimentConfig && typeof obj.experimentConfig === 'object' ? obj.experimentConfig : null;
+      var list = cfg && Array.isArray(cfg.experiments) ? cfg.experiments : null;
+      if (list && list.length > 0) {
+        mendelHydrated = true;
+        clearMendelRetryTimers();
+      } else {
+        scheduleMendelStartupRetries();
+      }
+    }
+
+    // Passively observe Antigravity's 300000ms (5-min) Mendel poll registration without breaking Rudex's hook
+    try {
+      if (origSetInterval && !window.setInterval.__agyCsMendelWatch) {
+        var wrappedSetInt = function agyCsSetInterval(fn, delay) {
+          var id = origSetInterval.apply(this, arguments);
+          try {
+            if (typeof fn === 'function' && Number(delay) === 300000 && id != null) {
+              if (mendelPollFns.size >= 6) {
+                var fk = mendelPollFns.keys().next().value;
+                if (fk !== undefined) mendelPollFns.delete(fk);
+              }
+              mendelPollFns.set(id, fn);
+            }
+          } catch (_) {}
+          return id;
+        };
+        wrappedSetInt.__agyCsMendelWatch = true;
+        window.setInterval = wrappedSetInt;
+      }
+      if (origClearInterval && !window.clearInterval.__agyCsMendelWatch) {
+        var wrappedClrInt = function agyCsClearInterval(id) {
+          try { mendelPollFns.delete(id); } catch (_) {}
+          return origClearInterval.apply(this, arguments);
+        };
+        wrappedClrInt.__agyCsMendelWatch = true;
+        window.clearInterval = wrappedClrInt;
+      }
+    } catch (_) {}
+
+    function extractQuotaSummary(rawObj, nowMs, locale) {
+      if (!rawObj || typeof rawObj !== 'object') return null;
+      var now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+      var isRu = locale !== 'en';
+
+      function classifyFam(hint) {
+        var s = String(hint || '').toLowerCase();
+        if (!s) return '';
+        if (/claude|sonnet|opus|haiku|anthropic|gpt|openai|chatgpt|third[_\s-]*party|partner|\boss\b|\bo[134](?:[-_\s]|$)/.test(s)) return 'claudeGpt';
+        if (/gemini|neon|carbon|argon|hydrogen|flash|orchestrator|google/.test(s)) return 'gemini';
+        return '';
+      }
+
+      function parseResetMs(val) {
+        if (val === null || val === undefined || val === '') return 0;
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          if (val > 1e12) return Math.max(0, Math.round(val - now));
+          if (val > 1e9) return Math.max(0, Math.round(val * 1000 - now));
+          if (val > 60 && val <= 10 * 86400) return Math.round(val * 1000);
+          return 0;
+        }
+        if (typeof val === 'object') {
+          var sec = Number(val.seconds !== undefined ? val.seconds : val.sec);
+          if (Number.isFinite(sec) && sec > 1e9) {
+            var nanos = Number(val.nanos) || 0;
+            return Math.max(0, Math.round(sec * 1000 + nanos / 1e6 - now));
+          }
+          return 0;
+        }
+        if (typeof val === 'string') {
+          var trimmed = val.trim();
+          if (!trimmed) return 0;
+          if (/^\d{10,13}$/.test(trimmed)) {
+            var num = Number(trimmed);
+            if (num > 1e12) return Math.max(0, Math.round(num - now));
+            if (num > 1e9) return Math.max(0, Math.round(num * 1000 - now));
+          }
+          var isoMs = Date.parse(trimmed);
+          if (Number.isFinite(isoMs) && isoMs > now - 60000) {
+            return Math.max(0, Math.round(isoMs - now));
+          }
+          var secM = /^(\d+(?:\.\d+)?)s$/i.exec(trimmed);
+          if (secM) return Math.max(0, Math.round(parseFloat(secM[1]) * 1000));
+        }
+        return 0;
+      }
+
+      function fmtResetMs(ms) {
+        if (!Number.isFinite(ms) || ms <= 30000) return '';
+        var totalMin = Math.max(1, Math.ceil(ms / 60000));
+        var days = Math.floor(totalMin / 1440);
+        var hours = Math.floor((totalMin % 1440) / 60);
+        var mins = totalMin % 60;
+        if (days > 0) {
+          return isRu
+            ? (hours > 0 ? (days + ' д ' + hours + ' ч') : (days + ' д'))
+            : (hours > 0 ? (days + 'd ' + hours + 'h') : (days + 'd'));
+        }
+        if (hours > 0) {
+          return isRu
+            ? (mins > 0 ? (hours + ' ч ' + mins + ' мин') : (hours + ' ч'))
+            : (mins > 0 ? (hours + 'h ' + mins + 'm') : (hours + 'h'));
+        }
+        return isRu ? (mins + ' мин') : (mins + 'm');
+      }
+
+      function toPct(v, isFraction, isUsed) {
+        var n = Number(v);
+        if (!Number.isFinite(n) || n < 0) return null;
+        var pct = isFraction && n <= 1.0001 ? n * 100 : n;
+        if (pct > 100.01) return null;
+        if (isUsed) pct = 100 - pct;
+        return Math.round(Math.max(0, Math.min(100, pct)) * 10) / 10;
+      }
+
+      function inferWin(hintStr, resetMs, durVal) {
+        var h = String(hintStr || '').toLowerCase();
+        if (/five[_\s-]*hour|5[_\s-]*h(?:our|r)?s?\b|5\s*ч\b|5[-\s]*час|пятичас|short[_\s-]*term|burst/.test(h)) return 'fiveHour';
+        if (/week|weekly|7[_\s-]*d(?:ay)?s?\b|7\s*д|недел|long[_\s-]*term/.test(h)) return 'weekly';
+        if (durVal !== undefined && durVal !== null) {
+          var durSec = 0;
+          if (typeof durVal === 'number' && Number.isFinite(durVal)) durSec = durVal;
+          else if (typeof durVal === 'string') {
+            var dm = /^(\d+(?:\.\d+)?)s$/i.exec(durVal.trim());
+            if (dm) durSec = parseFloat(dm[1]);
+          } else if (typeof durVal === 'object' && Number.isFinite(Number(durVal.seconds))) {
+            durSec = Number(durVal.seconds);
+          }
+          if (durSec > 0 && durSec <= 8 * 3600) return 'fiveHour';
+          if (durSec >= 2 * 86400 && durSec <= 10 * 86400) return 'weekly';
+        }
+        if (resetMs > 0 && resetMs <= 6.5 * 3600000) return 'fiveHour';
+        if (resetMs > 6.5 * 3600000 && resetMs <= 8.5 * 86400000) return 'weekly';
+        return '';
+      }
+
+      var acc = {
+        gemini: { fiveHourRem: null, weeklyRem: null, fiveHourReset: '', weeklyReset: '' },
+        claudeGpt: { fiveHourRem: null, weeklyRem: null, fiveHourReset: '', weeklyReset: '' },
+      };
+      var hits = 0;
+      var isAuthoritative = false;
+
+      function record(fam, winKind, pct, resetStr) {
+        if (!fam || !winKind || pct === null) return;
+        var dst = acc[fam];
+        if (!dst) return;
+        hits += 1;
+        if (winKind === 'fiveHour') {
+          var tighter = dst.fiveHourRem === null || pct < dst.fiveHourRem;
+          if (tighter) {
+            dst.fiveHourRem = pct;
+            if (resetStr) dst.fiveHourReset = resetStr;
+          } else if (resetStr && !dst.fiveHourReset) {
+            dst.fiveHourReset = resetStr;
+          }
+        } else if (winKind === 'weekly') {
+          var tighterW = dst.weeklyRem === null || pct < dst.weeklyRem;
+          if (tighterW) {
+            dst.weeklyRem = pct;
+            if (resetStr) dst.weeklyReset = resetStr;
+          } else if (resetStr && !dst.weeklyReset) {
+            dst.weeklyReset = resetStr;
+          }
+        }
+      }
+
+      var visited = new WeakSet();
+      var nodesVisited = 0;
+
+      function walk(node, ctxFam, ctxWin, ctxHasQuota, depth) {
+        if (!node || typeof node !== 'object' || depth > 14 || nodesVisited > 2500) return;
+        if (visited.has(node)) return;
+        visited.add(node);
+        nodesVisited += 1;
+
+        if (Array.isArray(node)) {
+          for (var i = 0; i < node.length && i < 128; i += 1) {
+            walk(node[i], ctxFam, ctxWin, ctxHasQuota, depth + 1);
+          }
+          return;
+        }
+
+        if (node.disabled === true && ('bucketId' in node || 'bucket_id' in node || 'remainingFraction' in node || 'remaining_fraction' in node || 'window' in node || 'refreshWindowLabel' in node)) {
+          return;
+        }
+
+        if (Array.isArray(node.groups) && node.groups.some(function (g) { return g && Array.isArray(g.buckets); })) {
+          isAuthoritative = true;
+        }
+
+        var keys = Object.keys(node);
+        var ownFam = ctxFam;
+        var ownWin = ctxWin;
+        var ownHasQuota = ctxHasQuota;
+
+        var idFields = ['displayName', 'display_name', 'label', 'bucketId', 'bucket_id', 'window', 'refreshWindowLabel', 'refresh_window_label', 'modelName', 'model_name', 'modelId', 'model_id', 'name', 'id', 'groupName', 'group_name', 'title'];
+        var primaryFamHit = '';
+        for (var j = 0; j < idFields.length; j += 1) {
+          var v = node[idFields[j]];
+          if (typeof v === 'string' && v) {
+            var f = classifyFam(v);
+            if (f) { ownFam = f; primaryFamHit = f; }
+            var w = inferWin(v, 0, null);
+            if (w) ownWin = w;
+          }
+        }
+        if (typeof node.description === 'string' && node.description) {
+          if (!primaryFamHit) {
+            var df = classifyFam(node.description);
+            if (df) ownFam = df;
+          }
+          if (!ownWin) {
+            var dw = inferWin(node.description, 0, null);
+            if (dw) ownWin = dw;
+          }
+        }
+
+        var pct = null;
+        if (node.remainingFraction !== undefined) { pct = toPct(node.remainingFraction, true, false); ownHasQuota = true; }
+        else if (node.remaining_fraction !== undefined) { pct = toPct(node.remaining_fraction, true, false); ownHasQuota = true; }
+        else if (node.remainingPercentage !== undefined) { pct = toPct(node.remainingPercentage, false, false); ownHasQuota = true; }
+        else if (node.remaining_percentage !== undefined) { pct = toPct(node.remaining_percentage, false, false); ownHasQuota = true; }
+        else if (node.remainingPercent !== undefined) { pct = toPct(node.remainingPercent, false, false); ownHasQuota = true; }
+        else if (node.remaining_percent !== undefined) { pct = toPct(node.remaining_percent, false, false); ownHasQuota = true; }
+        else if (node.percentRemaining !== undefined) { pct = toPct(node.percentRemaining, false, false); ownHasQuota = true; }
+        else if (node.percent_remaining !== undefined) { pct = toPct(node.percent_remaining, false, false); ownHasQuota = true; }
+        else if (node.usedFraction !== undefined && ownHasQuota) { pct = toPct(node.usedFraction, true, true); }
+        else if (node.used_fraction !== undefined && ownHasQuota) { pct = toPct(node.used_fraction, true, true); }
+        else if (node.usedPercentage !== undefined && ownHasQuota) { pct = toPct(node.usedPercentage, false, true); }
+        else if (node.used_percentage !== undefined && ownHasQuota) { pct = toPct(node.used_percentage, false, true); }
+
+        var rawReset = node.resetTime !== undefined ? node.resetTime
+          : (node.reset_time !== undefined ? node.reset_time
+          : (node.resetAt !== undefined ? node.resetAt
+          : (node.reset_at !== undefined ? node.reset_at
+          : (node.nextResetTime !== undefined ? node.nextResetTime
+          : (node.nextRefreshTime !== undefined ? node.nextRefreshTime : undefined)))));
+        var resetMs = parseResetMs(rawReset);
+        var resetStr = fmtResetMs(resetMs);
+
+        var isBucketLeaf = 'bucketId' in node || 'bucket_id' in node || 'window' in node || 'refreshWindowLabel' in node || 'refresh_window_label' in node;
+        if (pct === null && node.disabled !== true && (node.exhausted === true || node.isExhausted === true || (isBucketLeaf && resetMs > 0))) {
+          pct = 0;
+          ownHasQuota = true;
+        }
+
+        var rawDur = node.windowDuration || node.window_duration || node.windowDurationSeconds || node.windowSeconds || null;
+        var winHint = [
+          typeof node.window === 'string' ? node.window : '',
+          node.refreshWindowLabel || node.refresh_window_label || '',
+          node.windowType || node.window_type || node.bucketType || '',
+          node.bucketId || node.bucket_id || '',
+          node.displayName || node.display_name || '',
+          ownWin || '',
+        ].filter(Boolean).join(' ');
+        var resolvedWin = inferWin(winHint, resetMs, rawDur);
+
+        if (pct !== null && ownHasQuota && ownFam) {
+          if (resolvedWin) {
+            record(ownFam, resolvedWin, pct, resetStr);
+          } else if (pct === 100 && !rawReset && (ownWin === 'fiveHour' || ownWin === 'weekly')) {
+            record(ownFam, ownWin, pct, '');
+          }
+        }
+
+        for (var m = 0; m < keys.length; m += 1) {
+          var k = keys[m];
+          var child = node[k];
+          if (!child || typeof child !== 'object') continue;
+          var childFam = classifyFam(k) || ownFam;
+          var childWin = inferWin(k, 0, null) || ownWin;
+          var childQuota = ownHasQuota || /quota|limit|usage|model|bucket|window|pool|group|response|summary/.test(k.toLowerCase());
+          walk(child, childFam, childWin, childQuota, depth + 1);
+        }
+      }
+
+      walk(rawObj, '', '', false, 0);
+      if (hits === 0) return null;
+      var out = { gemini: null, claudeGpt: null, isAuthoritative: isAuthoritative, fetchedAt: now };
+      if (acc.gemini.fiveHourRem !== null || acc.gemini.weeklyRem !== null) out.gemini = acc.gemini;
+      if (acc.claudeGpt.fiveHourRem !== null || acc.claudeGpt.weeklyRem !== null) out.claudeGpt = acc.claudeGpt;
+      if (!out.gemini && !out.claudeGpt) return null;
+      return out;
+    }
+
+    function decodeFramedOrJsonText(buf) {
+      try {
+        var bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+        if (bytes.byteLength < 2) return null;
+        var dec = new TextDecoder('utf-8');
+        if (bytes.byteLength >= 7 && (bytes[0] === 0 || bytes[0] === 2)) {
+          var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+          var pos = 0;
+          var frames = 0;
+          while (pos + 5 <= bytes.byteLength && frames < 16) {
+            var flags = bytes[pos];
+            var len = dv.getUint32(pos + 1, false);
+            if (len === 0 || pos + 5 + len > bytes.byteLength) break;
+            if ((flags & 1) === 0 && (flags & 2) === 0) {
+              var txt = dec.decode(bytes.subarray(pos + 5, pos + 5 + len));
+              if (txt && txt[0] === '{') return JSON.parse(txt);
+            }
+            pos += 5 + len;
+            frames += 1;
+          }
+        }
+        var raw = dec.decode(bytes).trim();
+        if (raw && raw[0] === '{') return JSON.parse(raw);
+      } catch (_) {}
+      return null;
+    }
+
+    function decodeResponseJson(res) {
+      if (!res || !res.ok || typeof res.clone !== 'function') return Promise.resolve(null);
+      var ct = res.headers && typeof res.headers.get === 'function' ? String(res.headers.get('content-type') || '').toLowerCase() : '';
+      if ((ct.indexOf('connect+') !== -1 || ct.indexOf('grpc') !== -1) && typeof res.clone().arrayBuffer === 'function') {
+        return res.clone().arrayBuffer().then(decodeFramedOrJsonText).catch(function () { return null; });
+      }
+      return res.clone().text().then(function (txt) {
+        if (!txt) return null;
+        var trimmed = txt.trim();
+        if (trimmed[0] === '{') return JSON.parse(trimmed);
+        if (typeof res.clone().arrayBuffer === 'function') {
+          return res.clone().arrayBuffer().then(decodeFramedOrJsonText).catch(function () { return null; });
+        }
+        return null;
+      }).catch(function () { return null; });
+    }
+
+    function copySafeAuthHeaders(rawHeaders) {
+      var out = {};
+      function put(k, v) {
+        if (!k || v == null) return;
+        var low = String(k).toLowerCase();
+        if (
+          low === 'host' ||
+          low.indexOf('content-') === 0 ||
+          low.indexOf('accept') === 0 ||
+          low.indexOf('x-grpc') === 0 ||
+          low.indexOf('grpc-') === 0 ||
+          low.indexOf('connect-') === 0
+        ) return;
+        out[String(k)] = String(v);
+      }
+      try {
+        if (!rawHeaders) return out;
+        if (typeof rawHeaders.forEach === 'function') {
+          rawHeaders.forEach(function (v, k) { put(k, v); });
+        } else if (Array.isArray(rawHeaders)) {
+          for (var i = 0; i < rawHeaders.length; i += 1) {
+            if (Array.isArray(rawHeaders[i])) put(rawHeaders[i][0], rawHeaders[i][1]);
+          }
+        } else if (typeof rawHeaders === 'object') {
+          var ks = Object.keys(rawHeaders);
+          for (var j = 0; j < ks.length; j += 1) put(ks[j], rawHeaders[ks[j]]);
+        }
+      } catch (_) {}
+      return out;
+    }
+
+    function getUiLocaleHint() {
+      try {
+        var lang = String((document.documentElement && document.documentElement.lang) || '').toLowerCase();
+        if (lang.indexOf('ru') === 0) return 'ru';
+        var btn = document.querySelector('[data-testid="new-conversation-button"], [data-testid="settings-button"]');
+        if (btn && /[а-яё]/i.test(btn.textContent || '')) return 'ru';
+      } catch (_) {}
+      return 'en';
+    }
+
+    function emitQuotaSummaryIfValid(parsed, locale) {
+      var extracted = extractQuotaSummary(parsed, Date.now(), locale || getUiLocaleHint());
+      if (extracted) {
+        postToPreload('quota-summary', extracted);
+        return true;
+      }
+      return false;
+    }
+
+    // Wrap window.fetch passively to observe auth headers, Mendel hydration, and natural QuotaSummary calls
+    var origFetch = null;
+    try {
+      if (typeof window.fetch === 'function' && !window.fetch.__agyCsBridgePatched) {
+        origFetch = window.fetch.bind(window);
+        var csWrappedFetch = function agyCsFetch(input, init) {
+          var url = '';
+          var isLsRpc = false;
+          try {
+            url = typeof input === 'string' ? input : (input && typeof input.url === 'string' ? input.url : '');
+            if (url && url.indexOf(LS_PREFIX) !== -1) {
+              var isLocalUrl = url.startsWith('/') || url.indexOf('127.0.0.1') !== -1 || url.indexOf('localhost') !== -1 || url.indexOf('[::1]') !== -1;
+              if (isLocalUrl) {
+                isLsRpc = true;
+                var origin = '';
+                try {
+                  origin = url.startsWith('http') ? new URL(url).origin : (window.location && window.location.origin ? window.location.origin : '');
+                } catch (_) {}
+                var hdrs = copySafeAuthHeaders((init && init.headers) || (input && input.headers));
+                var creds = (init && init.credentials) || (input && input.credentials) || 'same-origin';
+                if (!lsFetchAuth || Object.keys(hdrs).length > 0) {
+                  lsFetchAuth = { origin: origin, headers: Object.assign({}, lsFetchAuth ? lsFetchAuth.headers : {}, hdrs), credentials: creds, savedAt: Date.now() };
+                }
+                if (url.indexOf(QUOTA_PROC) !== -1 && init && typeof init.body === 'string' && init.body[0] === '{') {
+                  try {
+                    var reqObj = JSON.parse(init.body);
+                    if (reqObj && typeof reqObj === 'object' && reqObj.request && typeof reqObj.request === 'object') {
+                      lastQuotaReqExtra = { request: reqObj.request };
+                    }
+                  } catch (_) {}
+                }
+              }
+            }
+          } catch (_) {}
+
+          var p = origFetch(input, init);
+          if (isLsRpc && p && typeof p.then === 'function') {
+            var isMendel = url.indexOf(MENDEL_PROC) !== -1;
+            var isQuota = url.indexOf(QUOTA_PROC) !== -1;
+            if (isMendel || isQuota) {
+              p.then(function (res) {
+                return decodeResponseJson(res).then(function (parsed) {
+                  if (!parsed) return;
+                  if (isMendel) inspectMendelPayload(parsed);
+                  if (isQuota) emitQuotaSummaryIfValid(parsed, getUiLocaleHint());
+                });
+              }).catch(function () {});
+            }
+          }
+          return p;
+        };
+        csWrappedFetch.__agyCsBridgePatched = true;
+        window.fetch = csWrappedFetch;
+      }
+    } catch (_) {}
+
+    // Wrap WebSocket.prototype passively to observe /connect-websocket, Mendel hydration, and synthetic quota refresh
+    var origWsSend = null;
+    var wsHasCsListener = typeof WeakSet === 'function' ? new WeakSet() : null;
+    try {
+      var WS = window.WebSocket;
+      if (typeof WS === 'function' && WS.prototype && !WS.prototype.__agyCsBridgePatched) {
+        origWsSend = WS.prototype.send;
+        var prevAddEvt = WS.prototype.addEventListener;
+        var prevRemEvt = WS.prototype.removeEventListener;
+        var wsListenerWrapMap = typeof WeakMap === 'function' ? new WeakMap() : null;
+        var wsEvCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+        function isConnectWs(ws) {
+          try {
+            var u = ws && typeof ws.url === 'string' ? ws.url : '';
+            return !u || u.indexOf('connect-websocket') !== -1;
+          } catch (_) { return false; }
+        }
+
+        function handleIncomingWsEvent(ws, ev) {
+          if (wsEvCache && ev && typeof ev === 'object' && wsEvCache.has(ev)) {
+            return wsEvCache.get(ev);
+          }
+          var drop = false;
+          try {
+            if (ev && typeof ev.data === 'string' && ev.data.indexOf('"streamId"') !== -1) {
+              if (syntheticWsPending.size > 0 && ev.data.indexOf('agy-cs-q-') !== -1) {
+                var fSyn = JSON.parse(ev.data);
+                var sid = fSyn && fSyn.streamId ? String(fSyn.streamId) : '';
+                var pend = sid ? syntheticWsPending.get(sid) : null;
+                if (pend) {
+                  drop = true;
+                  if (fSyn.type === 'data' && fSyn.payload && typeof fSyn.payload === 'object') {
+                    var okData = emitQuotaSummaryIfValid(fSyn.payload, pend.locale);
+                    if (okData) pend.gotData = true;
+                  } else if (fSyn.type === 'end' || fSyn.type === 'error') {
+                    syntheticWsPending.delete(sid);
+                    try { if (origClearTimeout && pend.timer) origClearTimeout(pend.timer); } catch (_) {}
+                    pend.resolve(Boolean(pend.gotData));
+                  }
+                }
+              } else if (mendelWsSids.size > 0 || quotaWsSids.size > 0) {
+                var frame = JSON.parse(ev.data);
+                var fSid = frame && frame.streamId ? String(frame.streamId) : '';
+                if (fSid && mendelWsSids.has(fSid)) {
+                  if (frame.type === 'data' && frame.payload && typeof frame.payload === 'object') {
+                    inspectMendelPayload(frame.payload);
+                  } else if (frame.type === 'end' || frame.type === 'error') {
+                    mendelWsSids.delete(fSid);
+                  }
+                } else if (fSid && quotaWsSids.has(fSid)) {
+                  if (frame.type === 'data' && frame.payload && typeof frame.payload === 'object') {
+                    emitQuotaSummaryIfValid(frame.payload, getUiLocaleHint());
+                  } else if (frame.type === 'end' || frame.type === 'error') {
+                    quotaWsSids.delete(fSid);
+                  }
+                }
+              }
+            }
+          } catch (_) {}
+          if (wsEvCache && ev && typeof ev === 'object') wsEvCache.set(ev, drop);
+          return drop;
+        }
+
+        WS.prototype.addEventListener = function agyCsAddEvt(type, listener, options) {
+          if (type === 'message' && typeof listener === 'function' && isConnectWs(this)) {
+            if (wsHasCsListener) wsHasCsListener.add(this);
+            var wsSelf = this;
+            var map = wsListenerWrapMap ? wsListenerWrapMap.get(this) : null;
+            if (!map && wsListenerWrapMap) {
+              map = new Map();
+              wsListenerWrapMap.set(this, map);
+            }
+            var wrapped = map ? map.get(listener) : null;
+            if (!wrapped) {
+              wrapped = function agyCsMsgWrap(ev) {
+                if (handleIncomingWsEvent(wsSelf, ev)) return;
+                return listener.call(this, ev);
+              };
+              if (map) map.set(listener, wrapped);
+            }
+            return prevAddEvt.call(this, type, wrapped, options);
+          }
+          return prevAddEvt.call(this, type, listener, options);
+        };
+
+        WS.prototype.removeEventListener = function agyCsRemEvt(type, listener, options) {
+          if (type === 'message' && typeof listener === 'function' && wsListenerWrapMap) {
+            var map = wsListenerWrapMap.get(this);
+            if (map && map.has(listener)) {
+              var wrapped = map.get(listener);
+              map.delete(listener);
+              return prevRemEvt.call(this, type, wrapped, options);
+            }
+          }
+          return prevRemEvt.call(this, type, listener, options);
+        };
+
+        var prevOnMsgDesc = Object.getOwnPropertyDescriptor(WS.prototype, 'onmessage');
+        if (prevOnMsgDesc && typeof prevOnMsgDesc.set === 'function') {
+          var rawOnMsgMap = typeof WeakMap === 'function' ? new WeakMap() : null;
+          Object.defineProperty(WS.prototype, 'onmessage', {
+            configurable: true,
+            enumerable: true,
+            get: function () {
+              if (rawOnMsgMap && rawOnMsgMap.has(this)) return rawOnMsgMap.get(this);
+              return prevOnMsgDesc.get ? prevOnMsgDesc.get.call(this) : null;
+            },
+            set: function (fn) {
+              if (typeof fn !== 'function' || !isConnectWs(this)) {
+                if (rawOnMsgMap) rawOnMsgMap.delete(this);
+                return prevOnMsgDesc.set.call(this, fn);
+              }
+              if (wsHasCsListener) wsHasCsListener.add(this);
+              if (rawOnMsgMap) rawOnMsgMap.set(this, fn);
+              var wsSelf = this;
+              var wrapped = function agyCsOnMsg(ev) {
+                if (handleIncomingWsEvent(wsSelf, ev)) return;
+                return fn.call(this, ev);
+              };
+              return prevOnMsgDesc.set.call(this, wrapped);
+            },
+          });
+        }
+
+        WS.prototype.send = function agyCsWsSend(data) {
+          try {
+            if (typeof data === 'string' && isConnectWs(this)) {
+              if (this.readyState === 1) activeConnectWs = this;
+              if (data.indexOf('"start"') !== -1 && data.indexOf('"procedure"') !== -1) {
+                var startMsg = JSON.parse(data);
+                if (startMsg && startMsg.type === 'start' && typeof startMsg.procedure === 'string' && startMsg.streamId) {
+                  var sidStr = String(startMsg.streamId);
+                  if (startMsg.procedure.indexOf('/GetMendelFlags') !== -1) {
+                    if (mendelWsSids.size > 32) mendelWsSids.clear();
+                    mendelWsSids.add(sidStr);
+                  } else if (startMsg.procedure.indexOf('/RetrieveUserQuotaSummary') !== -1 && sidStr.indexOf('agy-cs-q-') !== 0) {
+                    if (quotaWsSids.size > 32) quotaWsSids.clear();
+                    quotaWsSids.add(sidStr);
+                    if (startMsg.payload && typeof startMsg.payload === 'object' && startMsg.payload.request && typeof startMsg.payload.request === 'object') {
+                      lastQuotaReqExtra = { request: startMsg.payload.request };
+                    }
+                  }
+                }
+              }
+            }
+          } catch (_) {}
+          return origWsSend.call(this, data);
+        };
+
+        WS.prototype.__agyCsBridgePatched = true;
+      }
+    } catch (_) {}
+
+    function forceRefreshViaFetch(bodyObj, locale) {
+      if (!origFetch || !lsFetchAuth) return Promise.resolve(false);
+      var baseOrigin = lsFetchAuth.origin || (window.location && window.location.origin) || '';
+      var url = baseOrigin + QUOTA_PROC;
+      var headers = Object.assign({}, lsFetchAuth.headers, {
+        'content-type': 'application/json',
+        'connect-protocol-version': '1',
+      });
+      return origFetch(url, {
+        method: 'POST',
+        headers: headers,
+        credentials: lsFetchAuth.credentials || 'same-origin',
+        body: JSON.stringify(bodyObj),
+      }).then(function (res) {
+        return decodeResponseJson(res).then(function (parsed) {
+          if (!parsed) return false;
+          return emitQuotaSummaryIfValid(parsed, locale);
+        });
+      }).catch(function () { return false; });
+    }
+
+    function forceRefreshViaWs(bodyObj, locale) {
+      if (!origWsSend || !activeConnectWs || activeConnectWs.readyState !== 1) {
+        return Promise.resolve(false);
+      }
+      if (wsHasCsListener && !wsHasCsListener.has(activeConnectWs)) {
+        return Promise.resolve(false);
+      }
+      return new Promise(function (resolve) {
+        try {
+          var sid = 'agy-cs-q-' + Date.now() + '-' + (++wsSeq);
+          var timer = origSetTimeout ? origSetTimeout(function () {
+            var p = syntheticWsPending.get(sid);
+            syntheticWsPending.delete(sid);
+            resolve(Boolean(p && p.gotData));
+          }, 4000) : 0;
+          syntheticWsPending.set(sid, { resolve: resolve, timer: timer, locale: locale, gotData: false });
+          origWsSend.call(activeConnectWs, JSON.stringify({
+            streamId: sid,
+            type: 'start',
+            procedure: QUOTA_PROC,
+            payload: bodyObj,
+          }));
+        } catch (_) {
+          resolve(false);
+        }
+      });
+    }
+
+    function runForceQuotaRefresh(locale) {
+      if (quotaRefreshInflight) return quotaRefreshInflight;
+      var bodyObj = Object.assign({}, lastQuotaReqExtra || {}, { forceRefresh: true });
+      quotaRefreshInflight = forceRefreshViaFetch(bodyObj, locale)
+        .then(function (ok) {
+          if (ok) return true;
+          return forceRefreshViaWs(bodyObj, locale);
+        })
+        .catch(function () { return false; })
+        .then(function (ok) {
+          quotaRefreshInflight = null;
+          postToPreload('quota-refresh-done', { ok: Boolean(ok) });
+          return ok;
+        });
+      return quotaRefreshInflight;
+    }
+
+    window.addEventListener('message', function (ev) {
+      if (!ev || ev.source !== window || !ev.data || typeof ev.data !== 'object') return;
+      if (ev.data.__agyCsBridge === 'force-refresh-quota') {
+        var p = ev.data.payload && typeof ev.data.payload === 'object' ? ev.data.payload : {};
+        runForceQuotaRefresh(p.locale || getUiLocaleHint());
+      }
+    });
+  }
+
+  let mainWorldBridgeInjected = false;
+  function installMainWorldBridge() {
+    if (mainWorldBridgeInjected || window.__AGY_NEWCHAT_BG_PREVIEW__) return;
+    mainWorldBridgeInjected = true;
+    try {
+      const wf = getWebFrame();
+      if (wf && typeof wf.executeJavaScript === 'function') {
+        const src = '(' + agyCsMainWorldBridge.toString() + ')();';
+        const p = wf.executeJavaScript(src, false);
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  // Install main-world bridge immediately at preload load time (before page scripts boot!)
+  installMainWorldBridge();
+
   function buildReplyChimeSamples(sampleRate) {
     const sr = Math.max(22050, Math.round(sampleRate || 44100));
     const duration = 0.54;
@@ -3667,6 +4447,8 @@
   let quotaHideTimer = 0;
   let quotaPollTimer = 0;
   let quotaLastRpcReqAt = 0;
+  let quotaDirectFreshAt = 0;
+  let quotaRefreshPulseTimer = 0;
   let quotaIpcWired = false;
   let quotaSummaryState = null;
   let quotaContextCache = new Map(); // chatKey -> { usedTokens, maxTokens, pct, model, exact, updatedAt }
@@ -3945,6 +4727,76 @@
     }, delayMs || 140);
   }
 
+  function setQuotaRingRefreshing(active) {
+    try {
+      if (quotaRefreshPulseTimer) {
+        window.clearTimeout(quotaRefreshPulseTimer);
+        quotaRefreshPulseTimer = 0;
+      }
+      const btns = document.querySelectorAll('.agy-quota-ring-btn');
+      for (let i = 0; i < btns.length; i++) {
+        if (active) btns[i].setAttribute('data-refreshing', '1');
+        else btns[i].removeAttribute('data-refreshing');
+      }
+      if (active) {
+        quotaRefreshPulseTimer = window.setTimeout(() => {
+          quotaRefreshPulseTimer = 0;
+          setQuotaRingRefreshing(false);
+        }, 4200);
+      }
+    } catch (_) {}
+  }
+
+  function applyDirectQuotaSummary(payload) {
+    if (!payload || typeof payload !== 'object') return;
+    const prevFams = (quotaSummaryState && quotaSummaryState.families) || {};
+    const nextFams = {
+      gemini: Object.assign({}, prevFams.gemini || {}),
+      claudeGpt: Object.assign({}, prevFams.claudeGpt || {}),
+    };
+    let applied = false;
+    for (const famId of ['gemini', 'claudeGpt']) {
+      const src = payload[famId];
+      if (!src || typeof src !== 'object') continue;
+      if (typeof src.fiveHourRem === 'number' && Number.isFinite(src.fiveHourRem)) {
+        nextFams[famId].fiveHourRem = clamp(Math.round(src.fiveHourRem), 0, 100);
+        applied = true;
+      }
+      if (typeof src.weeklyRem === 'number' && Number.isFinite(src.weeklyRem)) {
+        nextFams[famId].weeklyRem = clamp(Math.round(src.weeklyRem), 0, 100);
+        applied = true;
+      }
+      if (typeof src.fiveHourReset === 'string') {
+        nextFams[famId].fiveHourReset = src.fiveHourReset;
+      }
+      if (typeof src.weeklyReset === 'string') {
+        nextFams[famId].weeklyReset = src.weeklyReset;
+      }
+    }
+    if (!applied) return;
+    quotaDirectFreshAt = Date.now();
+    quotaSummaryState = Object.assign({}, quotaSummaryState || {}, {
+      families: nextFams,
+      updatedAt: quotaDirectFreshAt,
+    });
+    setQuotaRingRefreshing(false);
+    updateAllQuotaRings();
+
+    // Keep Rudex's quota store synchronized too when Rudex is installed
+    try {
+      const ipc = getIpcRenderer();
+      if (ipc && typeof ipc.invoke === 'function') {
+        ipc.invoke('agy-studio:sync-quota-snapshot', {
+          gemini: payload.gemini || null,
+          claudeGpt: payload.claudeGpt || null,
+          isAuthoritative: Boolean(payload.isAuthoritative),
+          activeChatKey: quotaLastObservedChatKey || '__new__',
+          source: 'official-rpc',
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }
+
   function refreshQuotaAndContext(fromHover, anchorBtn) {
     if (window.__AGY_NEWCHAT_BG_PREVIEW__) return;
     if (!fromHover && document.hidden) return;
@@ -3953,10 +4805,18 @@
     quotaLastObservedChatKey = chatKey;
     const now = Date.now();
 
-    // Ask Rudex's read-only RPC relay for a live server quota refresh (throttled: 1.5s on hover, 14s on auto poll)
-    const minGap = fromHover ? 1500 : 14000;
+    // Trigger live RetrieveUserQuotaSummary({ forceRefresh: true }) — identical to Settings -> Models Refresh button!
+    // Cooldown: 2.5s on hover (prevents jiggle spam), 14s on 15s automatic poll.
+    const minGap = fromHover ? 2500 : 14000;
     if (now - quotaLastRpcReqAt >= minGap) {
       quotaLastRpcReqAt = now;
+      if (fromHover) setQuotaRingRefreshing(true);
+      try {
+        window.postMessage({
+          __agyCsBridge: 'force-refresh-quota',
+          payload: { ts: now, fromHover: Boolean(fromHover), locale: isQuotaUiRussian() ? 'ru' : 'en' },
+        }, '*');
+      } catch (_) {}
       try {
         window.postMessage({ __rudexVoice: 'request-quota-refresh', payload: { ts: now } }, '*');
       } catch (_) {}
@@ -3968,16 +4828,19 @@
       return;
     }
 
-    ipc.invoke('agy-studio:get-quota-summary', {
-      chatKey,
-      forceFresh: true,
-      lightweight: true,
-    }).then((qs) => {
-      if (qs && typeof qs === 'object') {
-        quotaSummaryState = qs;
-        updateAllQuotaRings();
-      }
-    }).catch(() => {});
+    // Seed from Rudex cached store only before our first live forceRefresh succeeds (never clobber fresher direct data)
+    if (!quotaDirectFreshAt) {
+      ipc.invoke('agy-studio:get-quota-summary', {
+        chatKey,
+        forceFresh: true,
+        lightweight: true,
+      }).then((qs) => {
+        if (!quotaDirectFreshAt && qs && typeof qs === 'object') {
+          quotaSummaryState = qs;
+          updateAllQuotaRings();
+        }
+      }).catch(() => {});
+    }
 
     if (chatKey !== '__new__') {
       ipc.invoke('agy-studio:get-turn-metrics', { chatKey }).then((tm) => {
@@ -4072,13 +4935,27 @@
   function initQuotaRing() {
     if (window.__AGY_NEWCHAT_BG_PREVIEW__ || quotaIpcWired) return;
     quotaIpcWired = true;
+    installMainWorldBridge();
+
+    window.addEventListener('message', (ev) => {
+      if (!ev || ev.source !== window || !ev.data || typeof ev.data !== 'object') return;
+      const kind = ev.data.__agyCsBridge;
+      if (kind === 'quota-summary' && ev.data.payload && typeof ev.data.payload === 'object') {
+        applyDirectQuotaSummary(ev.data.payload);
+      } else if (kind === 'quota-refresh-done') {
+        setQuotaRingRefreshing(false);
+      }
+    });
+
     try {
       const ipc = getIpcRenderer();
       if (ipc && typeof ipc.on === 'function') {
         ipc.on('agy-studio:quota-updated', (_ev, qs) => {
           if (qs && typeof qs === 'object') {
-            quotaSummaryState = qs;
-            updateAllQuotaRings();
+            if (!quotaDirectFreshAt || (Date.now() - quotaDirectFreshAt) > 120000) {
+              quotaSummaryState = qs;
+              updateAllQuotaRings();
+            }
           }
         });
       }
@@ -4095,8 +4972,31 @@
         positionQuotaPopover(quotaActiveAnchor);
       }
     }, { passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && document.querySelector('.agy-quota-ring-btn')) {
+        refreshQuotaAndContext(false);
+      }
+    });
 
-    window.setTimeout(() => refreshQuotaAndContext(false), 1200);
+    // Seed fast from cache at +1s, then run first live forceRefresh at +3.5s (after LS auth settles)
+    window.setTimeout(() => {
+      try {
+        const ipc = getIpcRenderer();
+        if (!quotaDirectFreshAt && ipc && typeof ipc.invoke === 'function') {
+          ipc.invoke('agy-studio:get-quota-summary', {
+            chatKey: resolveChatKeyForAnchor(document.querySelector('.agy-quota-ring-btn')),
+            forceFresh: true,
+            lightweight: true,
+          }).then((qs) => {
+            if (!quotaDirectFreshAt && qs && typeof qs === 'object') {
+              quotaSummaryState = qs;
+              updateAllQuotaRings();
+            }
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    }, 900);
+    window.setTimeout(() => refreshQuotaAndContext(false), 3500);
     quotaPollTimer = window.setInterval(() => {
       if (!document.hidden && document.querySelector('.agy-quota-ring-btn')) {
         refreshQuotaAndContext(false);

@@ -10,6 +10,31 @@ const PRELOAD_START = "// === AGY_NEWCHAT_BG_START ===";
 const PRELOAD_END = "// === AGY_NEWCHAT_BG_END ===";
 const META_FILENAME = ".custom-splash-meta.json";
 
+const RUDEX_MENDEL_BUG_RE =
+  /(function patchMendelVoiceExperimentsPayload\([^)]*\)\s*\{[\s\S]{0,700}?)const origCfg = payload\.experimentConfig && typeof payload\.experimentConfig === "object"\r?\n(\s*)\? payload\.experimentConfig\r?\n\s*: \{\};\r?\n\s*const origList = Array\.isArray\(origCfg\.experiments\) \? origCfg\.experiments : \[\];\r?\n\s*let changed = !payload\.experimentConfig \|\| !Array\.isArray\(origCfg\.experiments\);/;
+
+function healRudexMendelEmptyGuard(code) {
+  if (typeof code !== "string" || code.indexOf("patchMendelVoiceExperimentsPayload") === -1) {
+    return code;
+  }
+  return code.replace(
+    RUDEX_MENDEL_BUG_RE,
+    (_, head, indent) =>
+      `${head}const origCfg = payload.experimentConfig && typeof payload.experimentConfig === "object"\n` +
+      `${indent}? payload.experimentConfig\n` +
+      `${indent}: null;\n` +
+      `${indent.slice(0, Math.max(0, indent.length - 2))}const origList = origCfg && Array.isArray(origCfg.experiments) ? origCfg.experiments : null;\n` +
+      `${indent.slice(0, Math.max(0, indent.length - 2))}if (!origList || origList.length === 0) {\n` +
+      `${indent}return { patched: false, payload };\n` +
+      `${indent.slice(0, Math.max(0, indent.length - 2))}}\n` +
+      `${indent.slice(0, Math.max(0, indent.length - 2))}let changed = false;`
+  );
+}
+
+function needsRudexMendelHeal(code) {
+  return typeof code === "string" && code.indexOf("patchMendelVoiceExperimentsPayload") !== -1 && RUDEX_MENDEL_BUG_RE.test(code);
+}
+
 let _vm = null;
 let _module = null;
 let _crypto = null;
@@ -314,7 +339,12 @@ function isDistSynced(assetsDir, distDir) {
 
   const snippet = fs.readFileSync(srcNewchatPath, "utf8").trim();
   if (!snippet) return true;
-  return isPreloadTailSynced(dstPreloadPath, Buffer.from(snippet, "utf8"));
+  if (!isPreloadTailSynced(dstPreloadPath, Buffer.from(snippet, "utf8"))) return false;
+  try {
+    const curPre = fs.readFileSync(dstPreloadPath, "utf8");
+    if (needsRudexMendelHeal(curPre)) return false;
+  } catch (_) {}
+  return true;
 }
 
 function readExactSync(fd, length, position) {
@@ -520,6 +550,7 @@ function patchDistDir(distDir, assetsDir) {
       const after = curPre.slice(ei + PRELOAD_END.length).trim();
       basePre = after ? `${before}\n\n${after}` : before;
     }
+    basePre = healRudexMendelEmptyGuard(basePre);
     const nextPre = basePre.trimEnd() + "\n\n" + snippet + "\n";
 
     let preloadStatus = "ALREADY_OK";

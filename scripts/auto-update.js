@@ -65,8 +65,14 @@ function writeState(next) {
     const p = getStatePath();
     fs.mkdirSync(path.dirname(p), { recursive: true });
     const tmp = `${p}.tmp.${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", "utf8");
-    fs.renameSync(tmp, p);
+    const raw = JSON.stringify(next, null, 2) + "\n";
+    fs.writeFileSync(tmp, raw, "utf8");
+    try {
+      fs.renameSync(tmp, p);
+    } catch (_) {
+      fs.writeFileSync(p, raw, "utf8");
+      try { fs.unlinkSync(tmp); } catch (_u) {}
+    }
   } catch (_) {}
 }
 
@@ -191,16 +197,40 @@ function atomicWriteFile(destPath, content) {
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   const tmp = `${destPath}.upd.${process.pid}`;
   fs.writeFileSync(tmp, content, "utf8");
-  fs.renameSync(tmp, destPath);
+  try {
+    fs.renameSync(tmp, destPath);
+  } catch (renameErr) {
+    try {
+      fs.writeFileSync(destPath, content, "utf8");
+    } catch (writeErr) {
+      try { fs.unlinkSync(tmp); } catch (_) {}
+      throw writeErr || renameErr;
+    }
+    try { fs.unlinkSync(tmp); } catch (_) {}
+  }
+}
+
+function loadFreshCore(pluginDir) {
+  try {
+    const corePath = path.join(pluginDir, "scripts", "splash-core.js");
+    if (fs.existsSync(corePath)) {
+      const resolved = require.resolve(corePath);
+      delete require.cache[resolved];
+      const fresh = require(resolved);
+      if (fresh && typeof fresh.patchDistDir === "function") return fresh;
+    }
+  } catch (_) {}
+  return core;
 }
 
 function syncDistAfterUpdate(pluginDir) {
   const assetsDir = path.join(pluginDir, "assets");
   if (!fs.existsSync(assetsDir)) return { patched: false };
-  core.syncUserDataMirror(assetsDir);
+  const activeCore = loadFreshCore(pluginDir);
+  activeCore.syncUserDataMirror(assetsDir);
 
   let patched = false;
-  for (const resDir of core.getCandidateResourcesDirs()) {
+  for (const resDir of activeCore.getCandidateResourcesDirs()) {
     const distDir = path.join(resDir, "app", "dist");
     if (
       !fs.existsSync(path.join(distDir, "loadingOverlay.js")) ||
@@ -208,8 +238,8 @@ function syncDistAfterUpdate(pluginDir) {
     ) {
       continue;
     }
-    if (!core.isDistSynced(assetsDir, distDir)) {
-      const res = core.patchDistDir(distDir, assetsDir);
+    if (!activeCore.isDistSynced(assetsDir, distDir)) {
+      const res = activeCore.patchDistDir(distDir, assetsDir);
       if (res && res.ok) patched = true;
     }
     break;

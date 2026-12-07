@@ -145,6 +145,8 @@
   let sidebarResizeObs = null;
   let cachedSidebarBgDark = '';
   let cachedSidebarBgLight = '';
+  let cachedSidebarActiveDark = null; // { bg, shadow, radius }
+  let cachedSidebarActiveLight = null;
   let rudexDetectedOnPage = false;
 
   function readRudexSidebarCssVar() {
@@ -171,7 +173,7 @@
       rudexDetectedOnPage = true;
     }
 
-    if (r.width <= 380 && rudexTagged) {
+    if (rudexTagged) {
       try {
         const target = sb.getAttribute('data-rudex-bg-sidebar') === '1' ? sb : sb.querySelector('[data-rudex-bg-sidebar="1"]');
         const bg = target ? window.getComputedStyle(target).backgroundColor : '';
@@ -179,6 +181,22 @@
         if (m && (m[4] === undefined || parseFloat(m[4]) > 0.65)) {
           if (isLight) cachedSidebarBgLight = bg;
           else cachedSidebarBgDark = bg;
+        }
+        const actRow = sb.querySelector(
+          '[data-rudex-sidebar-surface="active"], [data-testid="conversation-row-sidebar"]:is([aria-current="page"], [aria-current="true"], [aria-selected="true"], [data-active="true"], [data-selected="true"], [data-state="active"])'
+        );
+        if (actRow) {
+          const acs = window.getComputedStyle(actRow);
+          const abg = acs && acs.backgroundColor ? String(acs.backgroundColor) : '';
+          if (abg && abg !== 'transparent' && abg !== 'rgba(0, 0, 0, 0)') {
+            const snap = {
+              bg: abg,
+              shadow: (acs.boxShadow && acs.boxShadow !== 'none') ? acs.boxShadow : '',
+              radius: acs.borderRadius || '',
+            };
+            if (isLight) cachedSidebarActiveLight = snap;
+            else cachedSidebarActiveDark = snap;
+          }
         }
       } catch (_) {}
     }
@@ -191,9 +209,15 @@
     if (lockedColor && document.documentElement) {
       document.documentElement.style.setProperty('--agy-locked-sidebar-bg', lockedColor);
     }
+    const lockedAct = isLight ? cachedSidebarActiveLight : cachedSidebarActiveDark;
+    if (lockedAct && document.documentElement) {
+      document.documentElement.style.setProperty('--agy-locked-sidebar-active-bg', lockedAct.bg);
+      if (lockedAct.shadow) document.documentElement.style.setProperty('--agy-locked-sidebar-active-shadow', lockedAct.shadow);
+      if (lockedAct.radius) document.documentElement.style.setProperty('--agy-locked-sidebar-active-radius', lockedAct.radius);
+    }
 
-    // Past 380px Rudex drops data-rudex-bg-sidebar; lock the user's own Rudex sidebar color cleanly so expanding never breaks!
-    if (rudexDetectedOnPage && lockedColor && r.width > 376) {
+    // Fallback lock ONLY if Rudex drops data-rudex-bg-sidebar (e.g. extreme sidebar stretch > 760px)
+    if (rudexDetectedOnPage && lockedColor && !rudexTagged && r.width > 376) {
       if (sb.getAttribute('data-agy-sidebar-lock') !== '1') {
         sb.setAttribute('data-agy-sidebar-lock', '1');
       }
@@ -975,6 +999,11 @@
       '[data-agy-sidebar-lock="1"] :where(div, section, ul, ol, header, nav):where([class~="bg-black"], [class~="dark:bg-black"], [class~="bg-zinc-950"], [class~="dark:bg-zinc-950"], [class~="bg-neutral-950"], [class~="dark:bg-neutral-950"], [class~="bg-background"], [class~="dark:bg-background"]):not(#rudex-studio-host *):not([role="button"]):not([role="listitem"]):not([role="treeitem"]):not([aria-current]):not([data-active="true"]):not([data-selected="true"]):not(pre):not(code) {',
       '  background-color: transparent !important;',
       '  background-image: none !important;',
+      '}',
+      '[data-agy-sidebar-lock="1"] :where([aria-current="page"], [aria-current="true"], [aria-selected="true"], [data-active="true"], [data-selected="true"], [data-state="active"], [data-rudex-sidebar-surface="active"], [data-testid="conversation-row-sidebar"]:where([class~="bg-sidebar-accent"], [class~="dark:bg-sidebar-accent"], [class~="bg-accent"], [class~="dark:bg-accent"])):not(#rudex-studio-host *):not([role="switch"]):not([role="checkbox"]):not([role="tab"]) {',
+      '  background-color: var(--agy-locked-sidebar-active-bg) !important;',
+      '  box-shadow: var(--agy-locked-sidebar-active-shadow, none) !important;',
+      '  border-radius: var(--agy-locked-sidebar-active-radius, 8px) !important;',
       '}',
       '/* Seamless top bar: transparent on New Chat, exact 1:1 chat-canvas color in active chats (never paint sidebar gradient inside chat-offset headers!) */',
       'html[data-agy-winter-newchat="1"] body [data-rudex-bg-header="1"]' + S3 + ',',

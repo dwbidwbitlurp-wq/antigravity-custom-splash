@@ -13,26 +13,61 @@ const META_FILENAME = ".custom-splash-meta.json";
 const RUDEX_MENDEL_BUG_RE =
   /(function patchMendelVoiceExperimentsPayload\([^)]*\)\s*\{[\s\S]{0,700}?)const origCfg = payload\.experimentConfig && typeof payload\.experimentConfig === "object"\r?\n(\s*)\? payload\.experimentConfig\r?\n\s*: \{\};\r?\n\s*const origList = Array\.isArray\(origCfg\.experiments\) \? origCfg\.experiments : \[\];\r?\n\s*let changed = !payload\.experimentConfig \|\| !Array\.isArray\(origCfg\.experiments\);/;
 
+const RUDEX_SIDEBAR_CAP_A =
+  "if (rect.left <= 16 && rect.width >= 150 && rect.width <= 380 && rect.height >= vh * 0.65) {";
+const RUDEX_SIDEBAR_CAP_A_FIX =
+  "if (rect.left <= 16 && rect.width >= 150 && rect.width <= Math.max(420, Math.min(760, Math.round(vw * 0.48))) && rect.height >= vh * 0.65 && !(rect.width > 380 && typeof el.querySelector === \"function\" && el.querySelector('[data-testid=\"conversation-view\"], [data-rudex-theme-composer=\"1\"]'))) {";
+const RUDEX_SIDEBAR_CAP_B =
+  "if (r.left <= 20 && r.width >= 140 && r.width <= 400 && r.height >= vh * 0.50) {";
+const RUDEX_SIDEBAR_CAP_B_FIX =
+  "if (r.left <= 20 && r.width >= 140 && r.width <= Math.max(420, Math.min(760, Math.round(vw * 0.48))) && r.height >= vh * 0.50 && !(r.width > 400 && typeof hitEl.querySelector === \"function\" && hitEl.querySelector('[data-testid=\"conversation-view\"], [data-rudex-theme-composer=\"1\"]'))) {";
+const RUDEX_SIDEBAR_CAP_C =
+  "if (fr.left <= 20 && fr.width <= 400 && fr.height >= vh * 0.50) return;";
+const RUDEX_SIDEBAR_CAP_C_FIX =
+  "if (fr.left <= 20 && fr.width <= Math.max(420, Math.min(760, Math.round(vw * 0.48))) && fr.height >= vh * 0.50 && !(fr.width > 400 && typeof node.querySelector === \"function\" && node.querySelector('[data-testid=\"conversation-view\"], [data-rudex-theme-composer=\"1\"]'))) return;";
+
 function healRudexMendelEmptyGuard(code) {
-  if (typeof code !== "string" || code.indexOf("patchMendelVoiceExperimentsPayload") === -1) {
-    return code;
+  if (typeof code !== "string") return code;
+  let out = code;
+  if (out.indexOf("patchMendelVoiceExperimentsPayload") !== -1) {
+    out = out.replace(
+      RUDEX_MENDEL_BUG_RE,
+      (_, head, indent) =>
+        `${head}const origCfg = payload.experimentConfig && typeof payload.experimentConfig === "object"\n` +
+        `${indent}? payload.experimentConfig\n` +
+        `${indent}: null;\n` +
+        `${indent.slice(0, Math.max(0, indent.length - 2))}const origList = origCfg && Array.isArray(origCfg.experiments) ? origCfg.experiments : null;\n` +
+        `${indent.slice(0, Math.max(0, indent.length - 2))}if (!origList || origList.length === 0) {\n` +
+        `${indent}return { patched: false, payload };\n` +
+        `${indent.slice(0, Math.max(0, indent.length - 2))}}\n` +
+        `${indent.slice(0, Math.max(0, indent.length - 2))}let changed = false;`
+    );
   }
-  return code.replace(
-    RUDEX_MENDEL_BUG_RE,
-    (_, head, indent) =>
-      `${head}const origCfg = payload.experimentConfig && typeof payload.experimentConfig === "object"\n` +
-      `${indent}? payload.experimentConfig\n` +
-      `${indent}: null;\n` +
-      `${indent.slice(0, Math.max(0, indent.length - 2))}const origList = origCfg && Array.isArray(origCfg.experiments) ? origCfg.experiments : null;\n` +
-      `${indent.slice(0, Math.max(0, indent.length - 2))}if (!origList || origList.length === 0) {\n` +
-      `${indent}return { patched: false, payload };\n` +
-      `${indent.slice(0, Math.max(0, indent.length - 2))}}\n` +
-      `${indent.slice(0, Math.max(0, indent.length - 2))}let changed = false;`
-  );
+  if (out.indexOf(RUDEX_SIDEBAR_CAP_A) !== -1) {
+    out = out.split(RUDEX_SIDEBAR_CAP_A).join(RUDEX_SIDEBAR_CAP_A_FIX);
+  }
+  if (out.indexOf(RUDEX_SIDEBAR_CAP_B) !== -1) {
+    out = out.split(RUDEX_SIDEBAR_CAP_B).join(RUDEX_SIDEBAR_CAP_B_FIX);
+  }
+  if (out.indexOf(RUDEX_SIDEBAR_CAP_C) !== -1) {
+    out = out.split(RUDEX_SIDEBAR_CAP_C).join(RUDEX_SIDEBAR_CAP_C_FIX);
+  }
+  return out;
 }
 
 function needsRudexMendelHeal(code) {
-  return typeof code === "string" && code.indexOf("patchMendelVoiceExperimentsPayload") !== -1 && RUDEX_MENDEL_BUG_RE.test(code);
+  if (typeof code !== "string") return false;
+  if (code.indexOf("patchMendelVoiceExperimentsPayload") !== -1 && RUDEX_MENDEL_BUG_RE.test(code)) {
+    return true;
+  }
+  if (
+    code.indexOf(RUDEX_SIDEBAR_CAP_A) !== -1 ||
+    code.indexOf(RUDEX_SIDEBAR_CAP_B) !== -1 ||
+    code.indexOf(RUDEX_SIDEBAR_CAP_C) !== -1
+  ) {
+    return true;
+  }
+  return false;
 }
 
 let _vm = null;

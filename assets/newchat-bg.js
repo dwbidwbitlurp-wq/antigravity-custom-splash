@@ -3399,9 +3399,10 @@
     var mendelPollFns = new Map();
 
     var lsFetchAuth = null; // { origin, headers, credentials, savedAt }
+    var lastWsAuthHeaders = null; // { 'x-codeium-csrf-token': [...], 'x-host-client': [...], ... }
     var lastQuotaReqExtra = null;
     var activeConnectWs = null;
-    var syntheticWsPending = new Map(); // sid -> { resolve, timer, locale }
+    var syntheticWsPending = new Map(); // sid -> { resolve, timer, locale, gotData }
     var mendelWsSids = new Set();
     var quotaWsSids = new Set();
     var wsSeq = 0;
@@ -3885,7 +3886,9 @@
 
     // Wrap WebSocket.prototype passively to observe /connect-websocket, Mendel hydration, and synthetic quota refresh
     var origWsSend = null;
+    var ensurePassiveWsBound = function () {};
     var wsHasCsListener = typeof WeakSet === 'function' ? new WeakSet() : null;
+    var wsPassiveBound = typeof WeakSet === 'function' ? new WeakSet() : null;
     try {
       var WS = window.WebSocket;
       if (typeof WS === 'function' && WS.prototype && !WS.prototype.__agyCsBridgePatched) {
@@ -3902,6 +3905,36 @@
           } catch (_) { return false; }
         }
 
+        function captureWsStartHeaders(rawHdrs) {
+          if (!rawHdrs || typeof rawHdrs !== 'object') return;
+          var next = Object.assign({}, lastWsAuthHeaders || {});
+          var ks = Object.keys(rawHdrs);
+          var gotAny = false;
+          for (var i = 0; i < ks.length; i += 1) {
+            var k = ks[i];
+            var low = String(k).toLowerCase();
+            if (low === 'content-type' || low === 'connect-timeout-ms') continue;
+            var v = rawHdrs[k];
+            if (Array.isArray(v) && v.length > 0) {
+              next[k] = v.map(String);
+              gotAny = true;
+            } else if (typeof v === 'string' && v) {
+              next[k] = [v];
+              gotAny = true;
+            }
+          }
+          if (gotAny) lastWsAuthHeaders = next;
+        }
+
+        function parseWsPayloadObj(p) {
+          if (!p) return null;
+          if (typeof p === 'object') return p;
+          if (typeof p === 'string' && p[0] === '{') {
+            try { return JSON.parse(p); } catch (_) {}
+          }
+          return null;
+        }
+
         function handleIncomingWsEvent(ws, ev) {
           if (wsEvCache && ev && typeof ev === 'object' && wsEvCache.has(ev)) {
             return wsEvCache.get(ev);
@@ -3915,27 +3948,32 @@
                 var pend = sid ? syntheticWsPending.get(sid) : null;
                 if (pend) {
                   drop = true;
-                  if (fSyn.type === 'data' && fSyn.payload && typeof fSyn.payload === 'object') {
-                    var okData = emitQuotaSummaryIfValid(fSyn.payload, pend.locale);
-                    if (okData) pend.gotData = true;
+                  if (fSyn.type === 'data') {
+                    var dataObj = parseWsPayloadObj(fSyn.payload);
+                    if (dataObj && emitQuotaSummaryIfValid(dataObj, pend.locale)) {
+                      pend.gotData = true;
+                    }
                   } else if (fSyn.type === 'end' || fSyn.type === 'error') {
                     syntheticWsPending.delete(sid);
                     try { if (origClearTimeout && pend.timer) origClearTimeout(pend.timer); } catch (_) {}
-                    pend.resolve(Boolean(pend.gotData));
+                    var failed = Boolean(fSyn.type === 'error' || fSyn.error || (typeof fSyn.statusCode === 'number' && fSyn.statusCode !== 0));
+                    pend.resolve(!failed && Boolean(pend.gotData));
                   }
                 }
               } else if (mendelWsSids.size > 0 || quotaWsSids.size > 0) {
                 var frame = JSON.parse(ev.data);
                 var fSid = frame && frame.streamId ? String(frame.streamId) : '';
                 if (fSid && mendelWsSids.has(fSid)) {
-                  if (frame.type === 'data' && frame.payload && typeof frame.payload === 'object') {
-                    inspectMendelPayload(frame.payload);
+                  if (frame.type === 'data') {
+                    var mObj = parseWsPayloadObj(frame.payload);
+                    if (mObj) inspectMendelPayload(mObj);
                   } else if (frame.type === 'end' || frame.type === 'error') {
                     mendelWsSids.delete(fSid);
                   }
                 } else if (fSid && quotaWsSids.has(fSid)) {
-                  if (frame.type === 'data' && frame.payload && typeof frame.payload === 'object') {
-                    emitQuotaSummaryIfValid(frame.payload, getUiLocaleHint());
+                  if (frame.type === 'data') {
+                    var qObj = parseWsPayloadObj(frame.payload);
+                    if (qObj) emitQuotaSummaryIfValid(qObj, getUiLocaleHint());
                   } else if (frame.type === 'end' || frame.type === 'error') {
                     quotaWsSids.delete(fSid);
                   }
@@ -3946,6 +3984,16 @@
           if (wsEvCache && ev && typeof ev === 'object') wsEvCache.set(ev, drop);
           return drop;
         }
+
+        ensurePassiveWsBound = function (ws) {
+          if (!ws || !isConnectWs(ws) || !wsPassiveBound || wsPassiveBound.has(ws)) return;
+          wsPassiveBound.add(ws);
+          try {
+            prevAddEvt.call(ws, 'message', function agyCsPassiveMsg(ev) {
+              handleIncomingWsEvent(ws, ev);
+            });
+          } catch (_) {}
+        };
 
         WS.prototype.addEventListener = function agyCsAddEvt(type, listener, options) {
           if (type === 'message' && typeof listener === 'function' && isConnectWs(this)) {
@@ -4012,10 +4060,14 @@
           try {
             if (typeof data === 'string' && isConnectWs(this)) {
               if (this.readyState === 1) activeConnectWs = this;
+              ensurePassiveWsBound(this);
               if (data.indexOf('"start"') !== -1 && data.indexOf('"procedure"') !== -1) {
                 var startMsg = JSON.parse(data);
                 if (startMsg && startMsg.type === 'start' && typeof startMsg.procedure === 'string' && startMsg.streamId) {
                   var sidStr = String(startMsg.streamId);
+                  if (sidStr.indexOf('agy-cs-q-') !== 0 && startMsg.headers && typeof startMsg.headers === 'object') {
+                    captureWsStartHeaders(startMsg.headers);
+                  }
                   if (startMsg.procedure.indexOf('/GetMendelFlags') !== -1) {
                     if (mendelWsSids.size > 32) mendelWsSids.clear();
                     mendelWsSids.add(sidStr);
@@ -4037,18 +4089,44 @@
       }
     } catch (_) {}
 
+    function getCapturedCsrfToken() {
+      try {
+        if (lastWsAuthHeaders) {
+          var ks = Object.keys(lastWsAuthHeaders);
+          for (var i = 0; i < ks.length; i += 1) {
+            if (ks[i].toLowerCase() === 'x-codeium-csrf-token' && Array.isArray(lastWsAuthHeaders[ks[i]]) && lastWsAuthHeaders[ks[i]][0]) {
+              return String(lastWsAuthHeaders[ks[i]][0]);
+            }
+          }
+        }
+        if (lsFetchAuth && lsFetchAuth.headers) {
+          var fks = Object.keys(lsFetchAuth.headers);
+          for (var j = 0; j < fks.length; j += 1) {
+            if (fks[j].toLowerCase() === 'x-codeium-csrf-token' && lsFetchAuth.headers[fks[j]]) {
+              return String(lsFetchAuth.headers[fks[j]]);
+            }
+          }
+        }
+      } catch (_) {}
+      return '';
+    }
+
     function forceRefreshViaFetch(bodyObj, locale) {
-      if (!origFetch || !lsFetchAuth) return Promise.resolve(false);
-      var baseOrigin = lsFetchAuth.origin || (window.location && window.location.origin) || '';
+      var csrfTok = getCapturedCsrfToken();
+      if (!origFetch || (!lsFetchAuth && !csrfTok)) return Promise.resolve(false);
+      var baseOrigin = (lsFetchAuth && lsFetchAuth.origin) || (window.location && window.location.origin) || '';
       var url = baseOrigin + QUOTA_PROC;
-      var headers = Object.assign({}, lsFetchAuth.headers, {
+      var headers = Object.assign({}, lsFetchAuth ? lsFetchAuth.headers : {}, {
         'content-type': 'application/json',
         'connect-protocol-version': '1',
       });
+      if (csrfTok && !headers['x-codeium-csrf-token']) {
+        headers['x-codeium-csrf-token'] = csrfTok;
+      }
       return origFetch(url, {
         method: 'POST',
         headers: headers,
-        credentials: lsFetchAuth.credentials || 'same-origin',
+        credentials: (lsFetchAuth && lsFetchAuth.credentials) || 'same-origin',
         body: JSON.stringify(bodyObj),
       }).then(function (res) {
         return decodeResponseJson(res).then(function (parsed) {
@@ -4062,9 +4140,18 @@
       if (!origWsSend || !activeConnectWs || activeConnectWs.readyState !== 1) {
         return Promise.resolve(false);
       }
-      if (wsHasCsListener && !wsHasCsListener.has(activeConnectWs)) {
+      // Match MTb.unary wire frame 1:1 (requires stream:false and headers with x-codeium-csrf-token!)
+      var hdrs = Object.assign({}, lastWsAuthHeaders || {});
+      var csrfTok = getCapturedCsrfToken();
+      if (csrfTok && !hdrs['x-codeium-csrf-token']) {
+        hdrs['x-codeium-csrf-token'] = [csrfTok];
+      }
+      if (!hdrs['x-codeium-csrf-token']) {
         return Promise.resolve(false);
       }
+      hdrs['Content-Type'] = ['application/json'];
+      ensurePassiveWsBound(activeConnectWs);
+
       return new Promise(function (resolve) {
         try {
           var sid = 'agy-cs-q-' + Date.now() + '-' + (++wsSeq);
@@ -4072,12 +4159,14 @@
             var p = syntheticWsPending.get(sid);
             syntheticWsPending.delete(sid);
             resolve(Boolean(p && p.gotData));
-          }, 4000) : 0;
+          }, 6000) : 0;
           syntheticWsPending.set(sid, { resolve: resolve, timer: timer, locale: locale, gotData: false });
           origWsSend.call(activeConnectWs, JSON.stringify({
             streamId: sid,
             type: 'start',
             procedure: QUOTA_PROC,
+            stream: false,
+            headers: hdrs,
             payload: bodyObj,
           }));
         } catch (_) {
@@ -4089,10 +4178,10 @@
     function runForceQuotaRefresh(locale) {
       if (quotaRefreshInflight) return quotaRefreshInflight;
       var bodyObj = Object.assign({}, lastQuotaReqExtra || {}, { forceRefresh: true });
-      quotaRefreshInflight = forceRefreshViaFetch(bodyObj, locale)
+      quotaRefreshInflight = forceRefreshViaWs(bodyObj, locale)
         .then(function (ok) {
           if (ok) return true;
-          return forceRefreshViaWs(bodyObj, locale);
+          return forceRefreshViaFetch(bodyObj, locale);
         })
         .catch(function () { return false; })
         .then(function (ok) {
@@ -4806,8 +4895,8 @@
     const now = Date.now();
 
     // Trigger live RetrieveUserQuotaSummary({ forceRefresh: true }) — identical to Settings -> Models Refresh button!
-    // Cooldown: 2.5s on hover (prevents jiggle spam), 14s on 15s automatic poll.
-    const minGap = fromHover ? 2500 : 14000;
+    // Cooldown: 1.2s on hover (prevents jiggle spam), 14s on 15s automatic poll.
+    const minGap = fromHover ? 1200 : 14000;
     if (now - quotaLastRpcReqAt >= minGap) {
       quotaLastRpcReqAt = now;
       if (fromHover) setQuotaRingRefreshing(true);
@@ -4816,9 +4905,6 @@
           __agyCsBridge: 'force-refresh-quota',
           payload: { ts: now, fromHover: Boolean(fromHover), locale: isQuotaUiRussian() ? 'ru' : 'en' },
         }, '*');
-      } catch (_) {}
-      try {
-        window.postMessage({ __rudexVoice: 'request-quota-refresh', payload: { ts: now } }, '*');
       } catch (_) {}
     }
 

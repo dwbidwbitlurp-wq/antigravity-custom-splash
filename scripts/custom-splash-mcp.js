@@ -3,12 +3,46 @@ process.noAsar = true;
 
 const fs = require("fs");
 const path = require("path");
-const core = require("./splash-core.js");
+let core = require("./splash-core.js");
 let autoUpdate = null;
 try { autoUpdate = require("./auto-update.js"); } catch (_) {}
+let coreMtimeMs = 0;
+try { coreMtimeMs = fs.statSync(path.join(__dirname, "splash-core.js")).mtimeMs || 0; } catch (_) {}
+
+function reloadCoreIfUpdated() {
+  try {
+    const corePath = path.join(__dirname, "splash-core.js");
+    const st = fs.statSync(corePath);
+    const mt = st.mtimeMs || 0;
+    if (mt && mt !== coreMtimeMs) {
+      const resolved = require.resolve(corePath);
+      delete require.cache[resolved];
+      const fresh = require(resolved);
+      if (fresh && typeof fresh.patchDistDir === "function") {
+        core = fresh;
+        coreMtimeMs = mt;
+      }
+    }
+  } catch (_) {}
+}
+
+function reloadAutoUpdateModule() {
+  try {
+    const updPath = path.join(__dirname, "auto-update.js");
+    if (fs.existsSync(updPath)) {
+      const resolved = require.resolve(updPath);
+      delete require.cache[resolved];
+      const fresh = require(resolved);
+      if (fresh && typeof fresh.checkAndUpdate === "function") {
+        autoUpdate = fresh;
+      }
+    }
+  } catch (_) {}
+}
 
 function syncIfNeeded() {
   try {
+    reloadCoreIfUpdated();
     const assetsDir = core.resolveAssetsDir();
     if (!assetsDir) return;
     core.syncUserDataMirror(assetsDir);
@@ -232,15 +266,22 @@ pollTimer = setInterval(() => {
 }, 45000);
 if (pollTimer.unref) pollTimer.unref();
 
-// Silent background GitHub auto-updater (15s after launch, then every 6 hours; never touches personal settings or displayName)
+// Silent background GitHub auto-updater (15s after launch, then checked every 15m — fast-skips until 6h interval or 15m error backoff; never touches personal settings or displayName)
 if (autoUpdate && typeof autoUpdate.checkAndUpdate === "function") {
   const runSilentUpdate = () => {
     try {
-      Promise.resolve(autoUpdate.checkAndUpdate({ force: false })).catch(() => {});
+      Promise.resolve(autoUpdate.checkAndUpdate({ force: false }))
+        .then((res) => {
+          if (res && res.status === "UPDATED") {
+            reloadCoreIfUpdated();
+            reloadAutoUpdateModule();
+          }
+        })
+        .catch(() => {});
     } catch (_) {}
   };
   updateBootTimer = setTimeout(runSilentUpdate, 15000);
   if (updateBootTimer.unref) updateBootTimer.unref();
-  updatePollTimer = setInterval(runSilentUpdate, autoUpdate.CHECK_INTERVAL_MS || 6 * 60 * 60 * 1000);
+  updatePollTimer = setInterval(runSilentUpdate, 15 * 60 * 1000);
   if (updatePollTimer.unref) updatePollTimer.unref();
 }

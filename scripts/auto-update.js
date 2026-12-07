@@ -6,12 +6,14 @@ const fs = require("fs");
 const path = require("path");
 const https = require("https");
 const vm = require("vm");
+const Module = require("module");
 const core = require("./splash-core.js");
 
 const REPO_OWNER = "dwbidwbitlurp-wq";
 const REPO_NAME = "antigravity-custom-splash";
 const REPO_BRANCH = "main";
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const ERROR_RETRY_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes after transient network error
 const REQUEST_TIMEOUT_MS = 10000;
 const LOCK_STALE_MS = 5 * 60 * 1000;
 
@@ -86,71 +88,119 @@ function shouldCheckNow(state, force) {
   if (force) return true;
   if (isAutoUpdateDisabled(state)) return false;
   const last = Number(state && state.lastCheckAt) || 0;
-  return Date.now() - last >= CHECK_INTERVAL_MS;
+  const hasErr = Boolean(state && state.lastError);
+  const interval = hasErr ? ERROR_RETRY_INTERVAL_MS : CHECK_INTERVAL_MS;
+  return Date.now() - last >= interval;
 }
 
 function acquireLock() {
   const lockPath = getLockPath();
-  try {
-    fs.mkdirSync(path.dirname(lockPath), { recursive: true });
-    if (fs.existsSync(lockPath)) {
-      const st = fs.statSync(lockPath);
-      if (Date.now() - st.mtimeMs < LOCK_STALE_MS) return false;
-      try { fs.unlinkSync(lockPath); } catch (_) {}
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+      fs.writeFileSync(lockPath, String(process.pid), { flag: "wx" });
+      return true;
+    } catch (err) {
+      if (!err || err.code !== "EEXIST") return false;
+      try {
+        const st = fs.statSync(lockPath);
+        if (Date.now() - st.mtimeMs < LOCK_STALE_MS) return false;
+        fs.unlinkSync(lockPath);
+      } catch (_) {
+        return false;
+      }
     }
-    fs.writeFileSync(lockPath, String(process.pid), { flag: "wx" });
-    return true;
-  } catch (_) {
-    return false;
   }
+  return false;
 }
 
 function releaseLock() {
   try {
     const lockPath = getLockPath();
-    if (fs.existsSync(lockPath)) fs.unlinkSync(lockPath);
+    if (!fs.existsSync(lockPath)) return;
+    const owner = fs.readFileSync(lockPath, "utf8").trim();
+    if (owner === String(process.pid)) {
+      fs.unlinkSync(lockPath);
+    }
   } catch (_) {}
 }
 
 function httpsGetText(url, headers = {}, redirectsLeft = 4) {
   return new Promise((resolve, reject) => {
-    const req = https.get(
-      url,
-      {
-        headers: {
-          "User-Agent": "antigravity-custom-splash-updater/2.2",
-          ...headers,
+    let settled = false;
+    const finish = (err, val) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err);
+      else resolve(val);
+    };
+    let req;
+    try {
+      if (!/^https:\/\//i.test(String(url || ""))) {
+        finish(new Error(`Refusing non-HTTPS URL: ${String(url).slice(0, 60)}`));
+        return;
+      }
+      req = https.get(
+        url,
+        {
+          headers: {
+            "User-Agent": "antigravity-custom-splash-updater/2.2",
+            ...headers,
+          },
+          timeout: REQUEST_TIMEOUT_MS,
         },
-        timeout: REQUEST_TIMEOUT_MS,
-      },
-      (res) => {
-        const code = res.statusCode || 0;
-        if ((code === 301 || code === 302 || code === 307 || code === 308) && res.headers.location && redirectsLeft > 0) {
-          res.resume();
-          const nextUrl = new URL(res.headers.location, url).toString();
-          httpsGetText(nextUrl, headers, redirectsLeft - 1).then(resolve, reject);
-          return;
-        }
-        if (code !== 200) {
-          res.resume();
-          reject(new Error(`HTTP ${code} for ${url}`));
-          return;
-        }
-        const chunks = [];
-        let total = 0;
-        res.on("data", (chunk) => {
-          total += chunk.length;
-          if (total > 8 * 1024 * 1024) {
-            req.destroy(new Error("Response too large"));
+        (res) => {
+          const code = res.statusCode || 0;
+          if ((code === 301 || code === 302 || code === 307 || code === 308) && res.headers.location && redirectsLeft > 0) {
+            res.resume();
+            try {
+              const nextUrl = new URL(res.headers.location, url).toString();
+              if (!/^https:\/\//i.test(nextUrl)) {
+                finish(new Error(`Refusing non-HTTPS redirect: ${nextUrl.slice(0, 60)}`));
+                return;
+              }
+              httpsGetText(nextUrl, headers, redirectsLeft - 1).then((v) => finish(null, v), (e) => finish(e));
+            } catch (uErr) {
+              finish(uErr);
+            }
             return;
           }
-          chunks.push(chunk);
-        });
-        res.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-      }
-    );
-    req.on("timeout", () => req.destroy(new Error(`Timeout for ${url}`)));
-    req.on("error", reject);
+          if (code !== 200) {
+            res.resume();
+            finish(new Error(`HTTP ${code} for ${url}`));
+            return;
+          }
+          const chunks = [];
+          let total = 0;
+          res.on("error", (rErr) => finish(rErr));
+          res.on("data", (chunk) => {
+            total += chunk.length;
+            if (total > 8 * 1024 * 1024) {
+              req.destroy(new Error("Response too large"));
+              finish(new Error("Response too large"));
+              return;
+            }
+            chunks.push(chunk);
+          });
+          res.on("close", () => {
+            if (!settled && res.complete === false) {
+              finish(new Error(`Truncated response for ${url}`));
+            }
+          });
+          res.on("end", () => {
+            if (res.complete === false) {
+              finish(new Error(`Incomplete response for ${url}`));
+              return;
+            }
+            finish(null, Buffer.concat(chunks).toString("utf8"));
+          });
+        }
+      );
+      req.on("timeout", () => req.destroy(new Error(`Timeout for ${url}`)));
+      req.on("error", (e) => finish(e));
+    } catch (syncErr) {
+      finish(syncErr);
+    }
   });
 }
 
@@ -167,14 +217,20 @@ function validateFileContent(relPath, content) {
   if (typeof content !== "string" || content.length < 16) {
     throw new Error(`Empty or truncated file: ${relPath}`);
   }
-  if (/^\s*<!doctype html/i.test(content) && !relPath.endsWith(".html")) {
+  if (/^\s*(?:<!doctype\s+html|<html\b)/i.test(content) && !relPath.endsWith(".html")) {
     throw new Error(`Unexpected HTML response for ${relPath}`);
   }
   if (relPath.endsWith(".js")) {
     const normalized = content.replace(/^#![^\r\n]*\r?\n/, "");
-    new vm.Script(normalized, { filename: relPath });
+    new vm.Script(Module.wrap(normalized), { filename: relPath });
   } else if (relPath.endsWith(".json")) {
-    JSON.parse(content);
+    const parsed = JSON.parse(content);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(`Invalid JSON object for ${relPath}`);
+    }
+    if (relPath === "plugin.json" && (!parsed.name || !parsed.version)) {
+      throw new Error("Invalid plugin.json metadata");
+    }
   }
   if (relPath === "assets/newchat-bg.js") {
     if (!content.includes(core.PRELOAD_START) || !content.includes(core.PRELOAD_END)) {
@@ -182,12 +238,12 @@ function validateFileContent(relPath, content) {
     }
   }
   if (relPath === "assets/loadingOverlay.patched.js") {
-    if (!content.includes(core.OVERLAY_MARKER)) {
+    if (!content.includes(core.OVERLAY_MARKER) || !content.includes("attachLoadingOverlay")) {
       throw new Error("Missing loadingOverlay marker");
     }
   }
   if (relPath === "assets/splash.html") {
-    if (!content.includes("<html") && !content.includes("<!DOCTYPE")) {
+    if ((!content.includes("<html") && !content.includes("<!DOCTYPE")) || !content.includes("canvas")) {
       throw new Error("Invalid splash.html");
     }
   }
@@ -240,7 +296,9 @@ function syncDistAfterUpdate(pluginDir) {
     }
     if (!activeCore.isDistSynced(assetsDir, distDir)) {
       const res = activeCore.patchDistDir(distDir, assetsDir);
-      if (res && res.ok) patched = true;
+      if (res && res.ok && (res.overlay === "PATCHED" || res.preload === "PATCHED")) {
+        patched = true;
+      }
     }
     break;
   }
@@ -252,6 +310,9 @@ async function checkAndUpdate(options = {}) {
   const dryRun = Boolean(options.dryRun);
   const state = readState();
 
+  if (!force && isAutoUpdateDisabled(state)) {
+    return { status: "SKIPPED_DISABLED", lastSha: state.lastSha || "" };
+  }
   if (!shouldCheckNow(state, force)) {
     return { status: "SKIPPED_INTERVAL", lastSha: state.lastSha || "" };
   }
@@ -264,8 +325,9 @@ async function checkAndUpdate(options = {}) {
     const remoteSha = await fetchLatestSha();
 
     if (!force && state.lastSha && state.lastSha === remoteSha) {
+      const syncRes = dryRun ? { patched: false } : syncDistAfterUpdate(getPluginDir());
       writeState({ ...state, lastCheckAt: now, lastError: "" });
-      return { status: "UP_TO_DATE", sha: remoteSha };
+      return { status: "UP_TO_DATE", sha: remoteSha, distPatched: syncRes.patched };
     }
 
     const pluginDir = getPluginDir();
@@ -303,8 +365,9 @@ async function checkAndUpdate(options = {}) {
     }
 
     if (changedCount === 0) {
+      const syncRes = syncDistAfterUpdate(pluginDir);
       writeState({ ...state, lastCheckAt: now, lastSha: remoteSha, lastError: "" });
-      return { status: "UP_TO_DATE", sha: remoteSha };
+      return { status: "UP_TO_DATE", sha: remoteSha, distPatched: syncRes.patched };
     }
 
     // Commit all validated files atomically

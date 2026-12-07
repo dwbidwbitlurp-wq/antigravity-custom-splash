@@ -82,7 +82,7 @@ function syncPluginToGlobalConfig() {
             mcpServers: {
               "custom-splash-guard": {
                 command: "cmd",
-                args: ["/c", "scripts\\hook-runner.cmd", "${PLUGIN_ROOT}/scripts/custom-splash-mcp.js"],
+                args: ["/c", "${PLUGIN_ROOT}\\scripts\\hook-runner.cmd", "${PLUGIN_ROOT}/scripts/custom-splash-mcp.js"],
               },
             },
           }
@@ -90,7 +90,7 @@ function syncPluginToGlobalConfig() {
             mcpServers: {
               "custom-splash-guard": {
                 command: "sh",
-                args: ["./scripts/hook-runner.sh", "${PLUGIN_ROOT}/scripts/custom-splash-mcp.js"],
+                args: ["${PLUGIN_ROOT}/scripts/hook-runner.sh", "${PLUGIN_ROOT}/scripts/custom-splash-mcp.js"],
               },
             },
           };

@@ -16,26 +16,8 @@ function drainStdinSafe() {
   } catch (_) {}
 }
 
-function main() {
-  drainStdinSafe();
-  const assetsDir = core.resolveAssetsDir();
-  if (!assetsDir) return;
-  core.syncUserDataMirror(assetsDir);
-
-  for (const resDir of core.getCandidateResourcesDirs()) {
-    const distDir = path.join(resDir, "app", "dist");
-    if (
-      !fs.existsSync(path.join(distDir, "loadingOverlay.js")) ||
-      !fs.existsSync(path.join(distDir, "preload.js"))
-    ) {
-      continue;
-    }
-    if (core.isDistSynced(assetsDir, distDir)) break;
-    core.patchDistDir(distDir, assetsDir);
-    break;
-  }
-
-  // Non-blocking background auto-update check (only spawns when 6h interval elapsed; never delays hook exit)
+function maybeScheduleAutoUpdate() {
+  // Non-blocking background auto-update check (only spawns when 6h interval or error retry elapsed; never delays hook exit)
   try {
     if (autoUpdate && typeof autoUpdate.shouldCheckNow === "function" && autoUpdate.shouldCheckNow(autoUpdate.readState(), false)) {
       const updaterScript = path.join(__dirname, "auto-update.js");
@@ -50,6 +32,29 @@ function main() {
       }
     }
   } catch (_) {}
+}
+
+function main() {
+  drainStdinSafe();
+  const assetsDir = core.resolveAssetsDir();
+  if (assetsDir) {
+    core.syncUserDataMirror(assetsDir);
+
+    for (const resDir of core.getCandidateResourcesDirs()) {
+      const distDir = path.join(resDir, "app", "dist");
+      if (
+        !fs.existsSync(path.join(distDir, "loadingOverlay.js")) ||
+        !fs.existsSync(path.join(distDir, "preload.js"))
+      ) {
+        continue;
+      }
+      if (core.isDistSynced(assetsDir, distDir)) break;
+      core.patchDistDir(distDir, assetsDir);
+      break;
+    }
+  }
+
+  maybeScheduleAutoUpdate();
 }
 
 try {

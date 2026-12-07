@@ -1068,6 +1068,190 @@
       '  --tw-ring-shadow: 0 0 #0000 !important;',
       '  --tw-ring-color: transparent !important;',
       '}',
+      '/* Hide leading model icon left of model name and seat radial 5h quota ring seamlessly to its left */',
+      'html body [data-testid="model-selector-trigger"] > :is([data-testid="model-selector-icon"], [data-icon], img, svg, .google-symbols):first-child' + S4 + ',',
+      'html body [data-testid="model-selector-trigger"] :is([data-testid="model-selector-icon"], [data-icon], img)' + S4 + ' {',
+      '  display: none !important;',
+      '}',
+      'html body [data-testid="model-selector-trigger"]' + S4 + ' {',
+      '  padding-left: 5px !important;',
+      '}',
+      'html body [data-rudex-theme-composer="1"] [data-rudex-comp-toolbar="1"]:has(.agy-quota-ring-btn) :is([data-testid="model-selector-trigger"], [data-rudex-comp-model="1"])' + S4 + ' {',
+      '  margin-left: 0 !important;',
+      '}',
+      'html body .agy-quota-ring-btn' + S4 + ' {',
+      '  display: inline-flex !important;',
+      '  align-items: center !important;',
+      '  justify-content: center !important;',
+      '  position: relative !important;',
+      '  order: 19 !important;',
+      '  margin-left: auto !important;',
+      '  margin-right: 3px !important;',
+      '  width: 24px !important;',
+      '  height: 24px !important;',
+      '  min-width: 24px !important;',
+      '  min-height: 24px !important;',
+      '  padding: 0 !important;',
+      '  flex: 0 0 auto !important;',
+      '  border: none !important;',
+      '  border-radius: 9999px !important;',
+      '  background: transparent !important;',
+      '  background-color: transparent !important;',
+      '  box-shadow: none !important;',
+      '  cursor: pointer !important;',
+      '  outline: none !important;',
+      '  transition: background-color 140ms ease, opacity 140ms ease !important;',
+      '}',
+      'html body :not([data-rudex-comp-toolbar="1"]) > .agy-quota-ring-btn' + S4 + ' {',
+      '  margin-left: 0 !important;',
+      '}',
+      'html body .agy-quota-ring-btn:hover' + S4 + ' {',
+      '  background-color: rgba(255, 255, 255, 0.08) !important;',
+      '}',
+      'html[data-agy-winter-light="1"] body .agy-quota-ring-btn:hover' + S4 + ' {',
+      '  background-color: rgba(0, 0, 0, 0.06) !important;',
+      '}',
+      '.agy-quota-ring-svg {',
+      '  width: 15px !important;',
+      '  height: 15px !important;',
+      '  display: block !important;',
+      '  transform: rotate(-90deg) !important;',
+      '  overflow: visible !important;',
+      '}',
+      '.agy-quota-ring-track {',
+      '  fill: none !important;',
+      '  stroke: rgba(255, 255, 255, 0.14) !important;',
+      '  stroke-width: 1.9 !important;',
+      '}',
+      'html[data-agy-winter-light="1"] .agy-quota-ring-track {',
+      '  stroke: rgba(24, 26, 32, 0.14) !important;',
+      '}',
+      '.agy-quota-ring-arc {',
+      '  fill: none !important;',
+      '  stroke-width: 1.9 !important;',
+      '  stroke-linecap: round !important;',
+      '  transition: stroke-dashoffset 420ms cubic-bezier(0.22, 1, 0.36, 1), stroke 220ms ease !important;',
+      '}',
+      '#agy-quota-ring-popover {',
+      '  position: fixed !important;',
+      '  z-index: 9500 !important;',
+      '  width: 256px !important;',
+      '  padding: 11px 13px 12px !important;',
+      '  border-radius: 12px !important;',
+      '  background: rgba(29, 29, 31, 0.96) !important;',
+      '  border: 1px solid rgba(255, 255, 255, 0.09) !important;',
+      '  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44), 0 1px 0 rgba(255, 255, 255, 0.04) inset !important;',
+      '  backdrop-filter: blur(16px) !important;',
+      '  -webkit-backdrop-filter: blur(16px) !important;',
+      '  color: #ececef !important;',
+      '  font-family: var(--font-sans, system-ui, -apple-system, sans-serif) !important;',
+      '  font-size: 12px !important;',
+      '  line-height: 1.35 !important;',
+      '  font-variant-numeric: tabular-nums !important;',
+      '  pointer-events: none !important;',
+      '  opacity: 0 !important;',
+      '  transform: translateY(4px) scale(0.985) !important;',
+      '  transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1) !important;',
+      '  box-sizing: border-box !important;',
+      '  user-select: none !important;',
+      '}',
+      '#agy-quota-ring-popover[data-open="1"] {',
+      '  opacity: 1 !important;',
+      '  transform: translateY(0) scale(1) !important;',
+      '  pointer-events: auto !important;',
+      '}',
+      'html[data-agy-winter-light="1"] #agy-quota-ring-popover {',
+      '  background: rgba(255, 255, 255, 0.97) !important;',
+      '  border-color: rgba(0, 0, 0, 0.09) !important;',
+      '  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14) !important;',
+      '  color: #18191d !important;',
+      '}',
+      '#agy-quota-ring-popover .agy-qp-sec {',
+      '  display: flex !important;',
+      '  flex-direction: column !important;',
+      '  gap: 5px !important;',
+      '}',
+      '#agy-quota-ring-popover .agy-qp-sep {',
+      '  height: 1px !important;',
+      '  margin: 9px 0 !important;',
+      '  background: rgba(255, 255, 255, 0.07) !important;',
+      '}',
+      'html[data-agy-winter-light="1"] #agy-quota-ring-popover .agy-qp-sep {',
+      '  background: rgba(0, 0, 0, 0.07) !important;',
+      '}',
+      '#agy-quota-ring-popover .agy-qp-row {',
+      '  display: flex !important;',
+      '  align-items: baseline !important;',
+      '  justify-content: space-between !important;',
+      '  gap: 8px !important;',
+      '}',
+      '#agy-quota-ring-popover .agy-qp-lbl {',
+      '  font-size: 11.5px !important;',
+      '  font-weight: 500 !important;',
+      '  color: rgba(236, 236, 239, 0.86) !important;',
+      '  display: inline-flex !important;',
+      '  align-items: center !important;',
+      '  gap: 5px !important;',
+      '}',
+      'html[data-agy-winter-light="1"] #agy-quota-ring-popover .agy-qp-lbl {',
+      '  color: rgba(24, 25, 29, 0.86) !important;',
+      '}',
+      '#agy-quota-ring-popover .agy-qp-tag {',
+      '  font-size: 10px !important;',
+      '  font-weight: 500 !important;',
+      '  padding: 1px 5px !important;',
+      '  border-radius: 5px !important;',
+      '  background: rgba(255, 255, 255, 0.06) !important;',
+      '  color: rgba(236, 236, 239, 0.56) !important;',
+      '}',
+      'html[data-agy-winter-light="1"] #agy-quota-ring-popover .agy-qp-tag {',
+      '  background: rgba(0, 0, 0, 0.05) !important;',
+      '  color: rgba(24, 25, 29, 0.56) !important;',
+      '}',
+      '#agy-quota-ring-popover .agy-qp-val {',
+      '  font-size: 11.5px !important;',
+      '  font-weight: 600 !important;',
+      '  color: #f3f3f6 !important;',
+      '  white-space: nowrap !important;',
+      '}',
+      'html[data-agy-winter-light="1"] #agy-quota-ring-popover .agy-qp-val {',
+      '  color: #141519 !important;',
+      '}',
+      '#agy-quota-ring-popover .agy-qp-muted {',
+      '  font-weight: 400 !important;',
+      '  color: rgba(236, 236, 239, 0.48) !important;',
+      '}',
+      'html[data-agy-winter-light="1"] #agy-quota-ring-popover .agy-qp-muted {',
+      '  color: rgba(24, 25, 29, 0.50) !important;',
+      '}',
+      '#agy-quota-ring-popover .agy-qp-track {',
+      '  width: 100% !important;',
+      '  height: 4px !important;',
+      '  border-radius: 9999px !important;',
+      '  background: rgba(255, 255, 255, 0.09) !important;',
+      '  overflow: hidden !important;',
+      '}',
+      'html[data-agy-winter-light="1"] #agy-quota-ring-popover .agy-qp-track {',
+      '  background: rgba(0, 0, 0, 0.08) !important;',
+      '}',
+      '#agy-quota-ring-popover .agy-qp-fill {',
+      '  height: 100% !important;',
+      '  border-radius: 9999px !important;',
+      '  transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease !important;',
+      '}',
+      '#agy-quota-ring-popover .agy-qp-sub {',
+      '  font-size: 10.5px !important;',
+      '  color: rgba(236, 236, 239, 0.48) !important;',
+      '  display: flex !important;',
+      '  align-items: center !important;',
+      '  justify-content: space-between !important;',
+      '}',
+      'html[data-agy-winter-light="1"] #agy-quota-ring-popover .agy-qp-sub {',
+      '  color: rgba(24, 25, 29, 0.50) !important;',
+      '}',
+      '#agy-quota-ring-popover .agy-qp-gap {',
+      '  height: 8px !important;',
+      '}',
       '/* Strip dark native background boxes behind top-row icons (e.g. [|] side-panel button at y < 10px where Rudex stops scanning; 4-ID specificity beats Rudex (3,1,1)) */',
       'html body [data-agy-clean-top-btn="wrap"]' + S4 + ',',
       'html body [data-agy-clean-top-btn="wrap"]' + S4 + '::before,',
@@ -3091,6 +3275,7 @@
     readingRect = st.readingRect;
     syncCanvasSizes(st.fullRect, st.stageRect);
     syncHeaderSeamBridge();
+    syncQuotaRingMounts();
     try {
       const settingsBtn = document.querySelector('[data-testid="settings-button"]');
       if (settingsBtn && !isInsideProtectedUi(settingsBtn)) {
@@ -3473,8 +3658,455 @@
     } catch (_) {}
   }
 
+  // --- Minimalist Radial 5h Quota Ring & Claude-Code Style Context/Quota Hover Popover ---
+  const QUOTA_RING_CIRC = 2 * Math.PI * 6.5;
+  const QUOTA_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const QUOTA_POLL_MS = 15000;
+  let quotaPopoverEl = null;
+  let quotaActiveAnchor = null;
+  let quotaHideTimer = 0;
+  let quotaPollTimer = 0;
+  let quotaLastRpcReqAt = 0;
+  let quotaIpcWired = false;
+  let quotaSummaryState = null;
+  let quotaContextCache = new Map(); // chatKey -> { usedTokens, maxTokens, pct, model, exact, updatedAt }
+  let quotaLastObservedChatKey = '';
+
+  function isQuotaUiRussian() {
+    try {
+      const lang = String(document.documentElement && document.documentElement.lang || '').toLowerCase();
+      if (lang.startsWith('ru')) return true;
+      const sample = document.querySelector('[data-testid="new-conversation-button"], [data-testid="settings-button"], [data-rudex-theme-composer="1"]');
+      if (sample && /[а-яё]/i.test(sample.textContent || '')) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  function detectModelFamilyAndWindow(anchorBtn) {
+    let rawLabel = '';
+    let ctxWinAttr = '';
+    try {
+      const scope = anchorBtn && anchorBtn.parentElement ? anchorBtn.parentElement : document;
+      const trig = (scope.querySelector && scope.querySelector('[data-testid="model-selector-trigger"]')) ||
+        document.querySelector('[data-testid="model-selector-trigger"]');
+      if (trig) {
+        rawLabel = String(trig.getAttribute('data-model-label') || trig.textContent || '').trim();
+        ctxWinAttr = String(trig.getAttribute('data-context-window') || '').trim();
+      }
+    } catch (_) {}
+    const low = (rawLabel + ' ' + ctxWinAttr).toLowerCase();
+    const isClaudeGpt = /(?:claude|opus|sonnet|haiku|gpt|codex|openai|\bo[134](?:\b|-))/i.test(rawLabel);
+    const family = isClaudeGpt ? 'claudeGpt' : 'gemini';
+
+    let maxTokens = isClaudeGpt ? 200000 : 1000000;
+    const mMatch = /\b([12])\s*m\b/i.exec(low);
+    const kMatch = /\b(\d{2,4})\s*k\b/i.exec(low);
+    const numAttr = /^\d{5,8}$/.test(ctxWinAttr) ? parseInt(ctxWinAttr, 10) : 0;
+    if (numAttr >= 16000) {
+      maxTokens = numAttr;
+    } else if (mMatch) {
+      maxTokens = parseInt(mMatch[1], 10) * 1000000;
+    } else if (kMatch) {
+      const kv = parseInt(kMatch[1], 10);
+      if (kv >= 32 && kv <= 4096) maxTokens = kv * 1000;
+    } else if (/gemini/.test(low)) {
+      maxTokens = /1\.5\s*pro/.test(low) ? 2000000 : 1000000;
+    } else if (/gpt-?4\.1/.test(low)) {
+      maxTokens = 1000000;
+    } else if (/gpt-?5|codex/.test(low)) {
+      maxTokens = 400000;
+    } else if (/grok/.test(low)) {
+      maxTokens = 256000;
+    } else if (/gpt-?4|chatgpt|deepseek|qwen|llama|mistral/.test(low)) {
+      maxTokens = 128000;
+    }
+    return { family, rawLabel, maxTokens };
+  }
+
+  function resolveChatKeyForAnchor(anchorBtn) {
+    try {
+      if (anchorBtn && anchorBtn.closest) {
+        const view = anchorBtn.closest('[data-testid="conversation-view"], [data-cascade-id]');
+        const cid = view && view.getAttribute('data-cascade-id');
+        if (cid && QUOTA_UUID_RE.test(cid)) return cid.toLowerCase();
+      }
+      const pn = String(window.location && window.location.pathname || '');
+      const m = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(pn);
+      if (m) return m[1].toLowerCase();
+    } catch (_) {}
+    return '__new__';
+  }
+
+  function formatCompactTok(n) {
+    const v = Math.max(0, Math.round(Number(n) || 0));
+    if (v >= 1000000) {
+      const m = v / 1000000;
+      const s = m >= 10 ? String(Math.round(m)) : m.toFixed(1).replace(/\.0$/, '');
+      return s + 'M';
+    }
+    if (v >= 1000) {
+      const k = v / 1000;
+      const s = k >= 100 ? String(Math.round(k)) : k.toFixed(1).replace(/\.0$/, '');
+      return s + 'K';
+    }
+    return String(v);
+  }
+
+  function quotaRemColor(remPct, isLight) {
+    if (remPct === null || !Number.isFinite(remPct)) {
+      return isLight ? 'rgba(38, 42, 52, 0.34)' : 'rgba(232, 234, 240, 0.34)';
+    }
+    if (remPct < 20) return isLight ? '#d14348' : '#e06c75';
+    if (remPct < 50) return isLight ? '#c97e1c' : '#e6ae59';
+    return isLight ? 'rgba(34, 38, 46, 0.82)' : 'rgba(232, 234, 240, 0.86)';
+  }
+
+  function contextUsedColor(usedPct, isLight) {
+    if (usedPct >= 85) return isLight ? '#d14348' : '#e06c75';
+    if (usedPct >= 65) return isLight ? '#c97e1c' : '#e6ae59';
+    return isLight ? 'rgba(34, 38, 46, 0.78)' : 'rgba(232, 234, 240, 0.82)';
+  }
+
+  function getFamilyQuotaData(family) {
+    const fams = quotaSummaryState && quotaSummaryState.families;
+    const raw = (fams && (fams[family] || fams.gemini || fams.claudeGpt)) || null;
+    if (!raw || typeof raw !== 'object') {
+      return { fiveHourRem: null, weeklyRem: null, fiveHourReset: '', weeklyReset: '' };
+    }
+    const fiveHourRem = typeof raw.fiveHourRem === 'number' && Number.isFinite(raw.fiveHourRem)
+      ? clamp(Math.round(raw.fiveHourRem), 0, 100)
+      : null;
+    const weeklyRem = typeof raw.weeklyRem === 'number' && Number.isFinite(raw.weeklyRem)
+      ? clamp(Math.round(raw.weeklyRem), 0, 100)
+      : null;
+    return {
+      fiveHourRem,
+      weeklyRem,
+      fiveHourReset: typeof raw.fiveHourReset === 'string' ? raw.fiveHourReset.trim() : '',
+      weeklyReset: typeof raw.weeklyReset === 'string' ? raw.weeklyReset.trim() : '',
+    };
+  }
+
+  function updateSingleQuotaRing(btn) {
+    if (!btn) return;
+    const info = detectModelFamilyAndWindow(btn);
+    const q = getFamilyQuotaData(info.family);
+    const arc = btn.querySelector('.agy-quota-ring-arc');
+    if (!arc) return;
+    const frac = q.fiveHourRem !== null ? clamp(q.fiveHourRem / 100, 0, 1) : 0;
+    const offset = q.fiveHourRem !== null ? QUOTA_RING_CIRC * (1 - frac) : QUOTA_RING_CIRC;
+    arc.setAttribute('stroke-dasharray', QUOTA_RING_CIRC.toFixed(2));
+    arc.setAttribute('stroke-dashoffset', offset.toFixed(2));
+    arc.style.stroke = quotaRemColor(q.fiveHourRem, isLightMode);
+    const isRu = isQuotaUiRussian();
+    const label = q.fiveHourRem !== null
+      ? (isRu ? `Лимит 5ч: ${q.fiveHourRem}%` : `5h limit: ${q.fiveHourRem}%`)
+      : (isRu ? 'Лимиты и контекст' : 'Limits & context');
+    if (btn.getAttribute('aria-label') !== label) btn.setAttribute('aria-label', label);
+  }
+
+  function updateAllQuotaRings() {
+    try {
+      const btns = document.querySelectorAll('.agy-quota-ring-btn');
+      for (let i = 0; i < btns.length; i++) {
+        updateSingleQuotaRing(btns[i]);
+      }
+      if (quotaPopoverEl && quotaPopoverEl.getAttribute('data-open') === '1' && quotaActiveAnchor && document.body.contains(quotaActiveAnchor)) {
+        renderQuotaPopoverContent(quotaActiveAnchor);
+      }
+    } catch (_) {}
+  }
+
+  function ensureQuotaPopover() {
+    if (quotaPopoverEl && document.body && document.body.contains(quotaPopoverEl)) return quotaPopoverEl;
+    if (!document.body) return null;
+    quotaPopoverEl = document.createElement('div');
+    quotaPopoverEl.id = 'agy-quota-ring-popover';
+    quotaPopoverEl.setAttribute('data-rudex-ignore', '1');
+    quotaPopoverEl.setAttribute('role', 'tooltip');
+    quotaPopoverEl.addEventListener('pointerenter', () => {
+      if (quotaHideTimer) { window.clearTimeout(quotaHideTimer); quotaHideTimer = 0; }
+    });
+    quotaPopoverEl.addEventListener('pointerleave', () => {
+      scheduleHideQuotaPopover(140);
+    });
+    document.body.appendChild(quotaPopoverEl);
+    return quotaPopoverEl;
+  }
+
+  function escQHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function renderQuotaPopoverContent(anchorBtn) {
+    const pop = ensureQuotaPopover();
+    if (!pop || !anchorBtn) return;
+    const isRu = isQuotaUiRussian();
+    const info = detectModelFamilyAndWindow(anchorBtn);
+    const chatKey = resolveChatKeyForAnchor(anchorBtn);
+    const q = getFamilyQuotaData(info.family);
+
+    // Context usage: prefer exact turn metrics for this chatKey, fallback to native indicator aria-label, 0 on new chat
+    let usedTokens = 0;
+    let maxTokens = info.maxTokens;
+    let ctxPct = 0;
+    const cachedCtx = chatKey !== '__new__' ? quotaContextCache.get(chatKey) : null;
+    if (cachedCtx && cachedCtx.usedTokens > 0) {
+      usedTokens = cachedCtx.usedTokens;
+      ctxPct = clamp((usedTokens / Math.max(1000, maxTokens)) * 100, 0, 100);
+    } else if (chatKey !== '__new__') {
+      try {
+        const scope = anchorBtn.closest('[data-testid="conversation-view"]') || document;
+        const nativeInd = scope.querySelector('[data-testid="context-usage-indicator"]');
+        const al = nativeInd && nativeInd.getAttribute('aria-label');
+        const pm = al && /(\d{1,3})\s*%/.exec(al);
+        if (pm) {
+          ctxPct = clamp(parseInt(pm[1], 10), 0, 100);
+          usedTokens = Math.round((ctxPct / 100) * maxTokens);
+        }
+      } catch (_) {}
+    }
+    const ctxPctDisp = ctxPct > 0 && ctxPct < 1 ? '<1%' : `${Math.round(ctxPct)}%`;
+    const ctxColor = contextUsedColor(ctxPct, isLightMode);
+
+    const famLabel = info.family === 'claudeGpt' ? 'Claude / GPT' : 'Gemini';
+    const rem5 = q.fiveHourRem;
+    const remW = q.weeklyRem;
+    const col5 = quotaRemColor(rem5, isLightMode);
+    const colW = quotaRemColor(remW, isLightMode);
+
+    const reset5Text = q.fiveHourReset
+      ? (isRu ? `Сброс через ${q.fiveHourReset}` : `Resets in ${q.fiveHourReset}`)
+      : (rem5 === 100 ? (isRu ? 'Полный запас' : 'Full capacity') : (isRu ? 'Нет данных о сбросе' : 'Reset time pending'));
+    const resetWText = q.weeklyReset
+      ? (isRu ? `Сброс через ${q.weeklyReset}` : `Resets in ${q.weeklyReset}`)
+      : (remW === 100 ? (isRu ? 'Полный запас' : 'Full capacity') : (isRu ? 'Нет данных о сбросе' : 'Reset time pending'));
+
+    pop.innerHTML =
+      '<div class="agy-qp-sec">' +
+        '<div class="agy-qp-row">' +
+          '<span class="agy-qp-lbl">' + (isRu ? 'Контекст' : 'Context') + '</span>' +
+          '<span class="agy-qp-val">' + escQHtml(ctxPctDisp) + ' <span class="agy-qp-muted">· ' + escQHtml(formatCompactTok(usedTokens)) + ' / ' + escQHtml(formatCompactTok(maxTokens)) + '</span></span>' +
+        '</div>' +
+        '<div class="agy-qp-track"><div class="agy-qp-fill" style="width:' + ctxPct.toFixed(1) + '%;background:' + ctxColor + '"></div></div>' +
+      '</div>' +
+      '<div class="agy-qp-sep"></div>' +
+      '<div class="agy-qp-sec">' +
+        '<div class="agy-qp-row">' +
+          '<span class="agy-qp-lbl">' + (isRu ? 'Лимит 5 ч' : '5-hour limit') + '<span class="agy-qp-tag">' + escQHtml(famLabel) + '</span></span>' +
+          '<span class="agy-qp-val">' + (rem5 !== null ? (rem5 + '%') : '—') + '</span>' +
+        '</div>' +
+        '<div class="agy-qp-track"><div class="agy-qp-fill" style="width:' + (rem5 !== null ? rem5 : 0) + '%;background:' + col5 + '"></div></div>' +
+        '<div class="agy-qp-sub"><span>' + escQHtml(reset5Text) + '</span></div>' +
+      '</div>' +
+      '<div class="agy-qp-gap"></div>' +
+      '<div class="agy-qp-sec">' +
+        '<div class="agy-qp-row">' +
+          '<span class="agy-qp-lbl">' + (isRu ? 'Недельный' : 'Weekly limit') + '</span>' +
+          '<span class="agy-qp-val">' + (remW !== null ? (remW + '%') : '—') + '</span>' +
+        '</div>' +
+        '<div class="agy-qp-track"><div class="agy-qp-fill" style="width:' + (remW !== null ? remW : 0) + '%;background:' + colW + '"></div></div>' +
+        '<div class="agy-qp-sub"><span>' + escQHtml(resetWText) + '</span></div>' +
+      '</div>';
+  }
+
+  function positionQuotaPopover(anchorBtn) {
+    const pop = ensureQuotaPopover();
+    if (!pop || !anchorBtn) return;
+    const ar = anchorBtn.getBoundingClientRect();
+    const vw = window.innerWidth || 1280;
+    const popW = pop.offsetWidth || 256;
+    const popH = pop.offsetHeight || 164;
+    let left = Math.round(ar.left + ar.width * 0.5 - popW * 0.5);
+    left = clamp(left, 10, Math.max(10, vw - popW - 10));
+    let top = Math.round(ar.top - popH - 9);
+    if (top < 10) top = Math.round(ar.bottom + 9);
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+  }
+
+  function showQuotaPopover(anchorBtn) {
+    if (quotaHideTimer) { window.clearTimeout(quotaHideTimer); quotaHideTimer = 0; }
+    quotaActiveAnchor = anchorBtn;
+    const pop = ensureQuotaPopover();
+    if (!pop) return;
+    renderQuotaPopoverContent(anchorBtn);
+    positionQuotaPopover(anchorBtn);
+    pop.setAttribute('data-open', '1');
+    refreshQuotaAndContext(true, anchorBtn);
+  }
+
+  function scheduleHideQuotaPopover(delayMs) {
+    if (quotaHideTimer) window.clearTimeout(quotaHideTimer);
+    quotaHideTimer = window.setTimeout(() => {
+      quotaHideTimer = 0;
+      if (quotaPopoverEl) quotaPopoverEl.removeAttribute('data-open');
+      quotaActiveAnchor = null;
+    }, delayMs || 140);
+  }
+
+  function refreshQuotaAndContext(fromHover, anchorBtn) {
+    if (window.__AGY_NEWCHAT_BG_PREVIEW__) return;
+    if (!fromHover && document.hidden) return;
+    const targetBtn = anchorBtn || quotaActiveAnchor || document.querySelector('.agy-quota-ring-btn');
+    const chatKey = resolveChatKeyForAnchor(targetBtn);
+    quotaLastObservedChatKey = chatKey;
+    const now = Date.now();
+
+    // Ask Rudex's read-only RPC relay for a live server quota refresh (throttled: 1.5s on hover, 14s on auto poll)
+    const minGap = fromHover ? 1500 : 14000;
+    if (now - quotaLastRpcReqAt >= minGap) {
+      quotaLastRpcReqAt = now;
+      try {
+        window.postMessage({ __rudexVoice: 'request-quota-refresh', payload: { ts: now } }, '*');
+      } catch (_) {}
+    }
+
+    const ipc = getIpcRenderer();
+    if (!ipc || typeof ipc.invoke !== 'function') {
+      updateAllQuotaRings();
+      return;
+    }
+
+    ipc.invoke('agy-studio:get-quota-summary', {
+      chatKey,
+      forceFresh: true,
+      lightweight: true,
+    }).then((qs) => {
+      if (qs && typeof qs === 'object') {
+        quotaSummaryState = qs;
+        updateAllQuotaRings();
+      }
+    }).catch(() => {});
+
+    if (chatKey !== '__new__') {
+      ipc.invoke('agy-studio:get-turn-metrics', { chatKey }).then((tm) => {
+        if (tm && tm.ok && typeof tm.contextTokens === 'number' && Number.isFinite(tm.contextTokens)) {
+          quotaContextCache.set(chatKey, {
+            usedTokens: Math.max(0, Math.round(tm.contextTokens)),
+            model: tm.model || '',
+            exact: true,
+            updatedAt: Date.now(),
+          });
+          if (quotaContextCache.size > 32) {
+            const firstKey = quotaContextCache.keys().next().value;
+            if (firstKey) quotaContextCache.delete(firstKey);
+          }
+          if (quotaPopoverEl && quotaPopoverEl.getAttribute('data-open') === '1' && quotaActiveAnchor) {
+            renderQuotaPopoverContent(quotaActiveAnchor);
+            positionQuotaPopover(quotaActiveAnchor);
+          }
+        }
+      }).catch(() => {});
+    }
+  }
+
+  function createQuotaRingButton() {
+    const btn = document.createElement('span');
+    btn.tabIndex = 0;
+    btn.className = 'agy-quota-ring-btn';
+    btn.setAttribute('data-rudex-ignore', '1');
+    btn.setAttribute('data-testid', 'agy-quota-ring-btn');
+    btn.setAttribute('aria-label', isQuotaUiRussian() ? 'Лимит 5ч' : '5h limit');
+    btn.innerHTML =
+      '<svg class="agy-quota-ring-svg" viewBox="0 0 18 18" aria-hidden="true">' +
+        '<circle class="agy-quota-ring-track" cx="9" cy="9" r="6.5"></circle>' +
+        '<circle class="agy-quota-ring-arc" cx="9" cy="9" r="6.5" stroke-dasharray="' + QUOTA_RING_CIRC.toFixed(2) + '" stroke-dashoffset="' + QUOTA_RING_CIRC.toFixed(2) + '"></circle>' +
+      '</svg>';
+    btn.addEventListener('pointerenter', () => showQuotaPopover(btn));
+    btn.addEventListener('mouseenter', () => showQuotaPopover(btn));
+    btn.addEventListener('pointerleave', () => scheduleHideQuotaPopover(150));
+    btn.addEventListener('mouseleave', () => scheduleHideQuotaPopover(150));
+    btn.addEventListener('focus', () => showQuotaPopover(btn));
+    btn.addEventListener('blur', () => scheduleHideQuotaPopover(120));
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (quotaPopoverEl && quotaPopoverEl.getAttribute('data-open') === '1' && quotaActiveAnchor === btn) {
+        scheduleHideQuotaPopover(10);
+      } else {
+        showQuotaPopover(btn);
+      }
+    });
+    return btn;
+  }
+
+  function syncQuotaRingMounts() {
+    if (window.__AGY_NEWCHAT_BG_PREVIEW__) return;
+    try {
+      const triggers = document.querySelectorAll('[data-testid="model-selector-trigger"]');
+      let mountedAny = false;
+      for (let i = 0; i < triggers.length; i++) {
+        const trig = triggers[i];
+        if (!trig || isInsideProtectedUi(trig) || !isElementVisible(trig)) continue;
+        const toolbar = trig.closest('[data-rudex-comp-toolbar="1"]');
+        const modelSlot = trig.closest('[data-rudex-comp-model="1"]') || trig;
+        const hostParent = toolbar || modelSlot.parentElement;
+        if (!hostParent) continue;
+
+        let ringBtn = null;
+        for (let c = 0; c < hostParent.children.length; c++) {
+          if (hostParent.children[c].classList && hostParent.children[c].classList.contains('agy-quota-ring-btn')) {
+            ringBtn = hostParent.children[c];
+            break;
+          }
+        }
+        if (!ringBtn) {
+          ringBtn = createQuotaRingButton();
+          const refNode = (modelSlot.parentElement === hostParent) ? modelSlot : null;
+          hostParent.insertBefore(ringBtn, refNode);
+        }
+        updateSingleQuotaRing(ringBtn);
+        mountedAny = true;
+      }
+
+      if (mountedAny) {
+        const curKey = resolveChatKeyForAnchor(document.querySelector('.agy-quota-ring-btn'));
+        if (curKey !== quotaLastObservedChatKey) {
+          refreshQuotaAndContext(false);
+        }
+      }
+    } catch (_) {}
+  }
+
+  function initQuotaRing() {
+    if (window.__AGY_NEWCHAT_BG_PREVIEW__ || quotaIpcWired) return;
+    quotaIpcWired = true;
+    try {
+      const ipc = getIpcRenderer();
+      if (ipc && typeof ipc.on === 'function') {
+        ipc.on('agy-studio:quota-updated', (_ev, qs) => {
+          if (qs && typeof qs === 'object') {
+            quotaSummaryState = qs;
+            updateAllQuotaRings();
+          }
+        });
+      }
+    } catch (_) {}
+
+    window.addEventListener('keydown', (ev) => {
+      if (ev && ev.key === 'Escape' && quotaPopoverEl) {
+        quotaPopoverEl.removeAttribute('data-open');
+        quotaActiveAnchor = null;
+      }
+    }, { passive: true });
+    window.addEventListener('resize', () => {
+      if (quotaPopoverEl && quotaPopoverEl.getAttribute('data-open') === '1' && quotaActiveAnchor) {
+        positionQuotaPopover(quotaActiveAnchor);
+      }
+    }, { passive: true });
+
+    window.setTimeout(() => refreshQuotaAndContext(false), 1200);
+    quotaPollTimer = window.setInterval(() => {
+      if (!document.hidden && document.querySelector('.agy-quota-ring-btn')) {
+        refreshQuotaAndContext(false);
+      }
+    }, QUOTA_POLL_MS);
+  }
+
   function boot() {
     initReplyChime();
+    initQuotaRing();
     applyPendingPresetIfAny();
     refreshState();
     try {
@@ -3483,8 +4115,8 @@
         const mo = new MutationObserver((muts) => {
           for (let i = 0; i < muts.length; i++) {
             const t = muts[i].target;
-            if (t && (t === hostEl || t === garlandHostEl || t === headerSeamEl || (t.closest && (
-              t.closest('#' + HOST_ID) || t.closest('#' + GARLAND_ID) || t.closest('#' + HEADER_SEAM_ID) || t.closest('#rudex-studio-host')
+            if (t && (t === hostEl || t === garlandHostEl || t === headerSeamEl || t === quotaPopoverEl || (t.closest && (
+              t.closest('#' + HOST_ID) || t.closest('#' + GARLAND_ID) || t.closest('#' + HEADER_SEAM_ID) || t.closest('#rudex-studio-host') || t.closest('#agy-quota-ring-popover') || t.closest('.agy-quota-ring-btn')
             )))) {
               continue;
             }

@@ -306,6 +306,17 @@ function writeFileAtomic(targetPath, content) {
   }
 }
 
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (pid === process.pid) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return Boolean(err && err.code === "EPERM");
+  }
+}
+
 function acquireLock(lockPath, staleMs = 15000) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -320,7 +331,13 @@ function acquireLock(lockPath, staleMs = 15000) {
       if (!err || err.code !== "EEXIST") return false;
       try {
         const st = fs.statSync(lockPath);
-        if (Date.now() - (st.mtimeMs || 0) > staleMs) {
+        let ownerPid = 0;
+        try {
+          ownerPid = parseInt(fs.readFileSync(lockPath, "utf8").trim(), 10) || 0;
+        } catch (_) {}
+        const ageMs = Date.now() - (st.mtimeMs || 0);
+        const ownerDead = ownerPid > 0 && !isPidAlive(ownerPid);
+        if (ownerDead || ageMs > staleMs) {
           fs.unlinkSync(lockPath);
           continue;
         }
@@ -331,6 +348,16 @@ function acquireLock(lockPath, staleMs = 15000) {
     }
   }
   return false;
+}
+
+function releaseLockSafe(lockPath) {
+  try {
+    if (!fs.existsSync(lockPath)) return;
+    const owner = fs.readFileSync(lockPath, "utf8").trim();
+    if (!owner || owner === String(process.pid)) {
+      fs.unlinkSync(lockPath);
+    }
+  } catch (_) {}
 }
 
 function isPreloadTailSynced(preloadPath, expectedSnippetBuf) {
@@ -597,7 +624,7 @@ function patchDistDir(distDir, assetsDir) {
 
     return { ok: true, status: "OK", overlay: overlayStatus, preload: preloadStatus };
   } finally {
-    try { fs.unlinkSync(lockPath); } catch (_) {}
+    releaseLockSafe(lockPath);
   }
 }
 

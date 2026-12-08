@@ -59,7 +59,10 @@ function syncIfNeeded() {
         fs.existsSync(path.join(distDir, "preload.js"))
       ) {
         if (!core.isDistSynced(assetsDir, distDir)) {
-          core.patchDistDir(distDir, assetsDir);
+          const patchRes = core.patchDistDir(distDir, assetsDir);
+          if (patchRes && patchRes.status === "LOCKED_BUSY") {
+            scheduleSync(1500);
+          }
         }
         return;
       }
@@ -104,7 +107,7 @@ let pollTimer = null;
 let updateBootTimer = null;
 let updatePollTimer = null;
 
-function scheduleSync(delayMs = 900) {
+function scheduleSync(delayMs = 250) {
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
     debounceTimer = null;
@@ -125,7 +128,7 @@ function refreshWatchers() {
   try {
     resWatcher = fs.watch(resDir, { recursive: true }, (_ev, filename) => {
       if (!filename) {
-        scheduleSync(900);
+        scheduleSync(250);
         return;
       }
       const rel = String(filename).replace(/\\/g, "/");
@@ -137,7 +140,7 @@ function refreshWatchers() {
         rel === "app/dist/loadingOverlay.js" ||
         rel === "app/dist/preload.js"
       ) {
-        scheduleSync(900);
+        scheduleSync(250);
       }
     });
     resWatcher.on("error", () => {

@@ -1013,12 +1013,29 @@
       '  border-bottom-color: transparent !important;',
       '  box-shadow: none !important;',
       '}',
-      'html:not([data-agy-winter-newchat="1"]) body [data-rudex-bg-header="1"]' + S3 + ',',
-      'html:not([data-agy-winter-newchat="1"]) body [data-agy-chat-hdr="1"]' + S3 + ' {',
+      'html:not([data-agy-winter-newchat="1"]) body [data-rudex-bg-header="1"]:not([data-has-browser-hole="true"])' + S3 + ',',
+      'html:not([data-agy-winter-newchat="1"]) body [data-agy-chat-hdr="1"]:not([data-has-browser-hole="true"])' + S3 + ' {',
       '  background-color: var(--agy-chat-canvas-bg, var(--bg-canvas, #191919)) !important;',
       '  background-image: none !important;',
       '  border-bottom-color: transparent !important;',
       '  box-shadow: none !important;',
+      '}',
+      '/* Restore transparent 3-layer browser cutout so the live agent browser at z=0 is never hidden behind Rudex solid/glass/wallpaper themes */',
+      'html[data-has-browser-hole="true"]:not(#rudex-studio-host):not(#agy-never-match):not(#agy-never-match-2):not(#agy-never-match-3),',
+      'html body[data-has-browser-hole="true"]' + S4 + ',',
+      'html body[data-has-browser-hole="true"] #root' + S4 + ',',
+      'html body[data-has-browser-hole="true"] #app' + S4 + ',',
+      'html body[data-has-browser-hole="true"] [data-has-browser-hole="true"]' + S4 + ',',
+      'html body[data-has-browser-hole="true"] [data-browser-hole]:not([data-browser-hole="false"])' + S4 + ' {',
+      '  background: transparent !important;',
+      '  background-color: transparent !important;',
+      '  background-image: none !important;',
+      '  backdrop-filter: none !important;',
+      '  -webkit-backdrop-filter: none !important;',
+      '}',
+      'html[data-agy-rudex-canvas="1"][data-has-browser-hole="true"] body[data-has-browser-hole="true"] .agy-inset-shell' + S4 + ',',
+      'html[data-agy-rudex-canvas="1"][data-has-browser-hole="true"] body[data-has-browser-hole="true"] .agy-shell' + S4 + ' {',
+      '  --shell-canvas: var(--agy-chat-canvas-bg, var(--bg-canvas, var(--background)));',
       '}',
       'html[data-agy-menubar-open="1"] body [data-agy-menubar-row="1"]' + S3 + ' {',
       '  background-color: var(--agy-chat-canvas-bg, var(--bg-canvas, #191919)) !important;',
@@ -1048,6 +1065,75 @@
       '}',
       'html:not([data-agy-menubar-open="1"]) body [data-side-panel-strip][data-agy-strip-pad="1"]' + S4 + ' {',
       '  padding-right: var(--agy-strip-pad-right, 220px) !important;',
+      '}',
+      '/* On narrow right sidebars, stack tabs cleanly below the top-right window controls so every tab gets 100% of the sidebar width */',
+      'html:not([data-agy-menubar-open="1"]) body [data-side-panel-strip][data-agy-strip-narrow="1"]' + S4 + ' {',
+      '  height: 74px !important;',
+      '  min-height: 74px !important;',
+      '  padding-top: 36px !important;',
+      '  padding-right: 6px !important;',
+      '  padding-left: 6px !important;',
+      '  box-sizing: border-box !important;',
+      '  --strip-top-padding: 36px;',
+      '  --strip-row-height: 74px;',
+      '}',
+      '/* Keep right-sidebar tab strip cleanly shrinkable, scrollable, and free of drag-spacer bloat */',
+      'html body [data-side-panel-strip] [data-testid="side-panel-drag-spacer"]' + S4 + ' {',
+      '  min-width: 0 !important;',
+      '}',
+      'html body [data-side-panel-strip]' + S4 + ' > div[class*="overflow-x-auto"],',
+      'html body [data-side-panel-strip]' + S4 + ' [data-testid="side-panel-custom-view-tabs"] {',
+      '  min-width: 0 !important;',
+      '  max-width: 100% !important;',
+      '  overflow-x: auto !important;',
+      '  overflow-y: hidden !important;',
+      '  -webkit-app-region: no-drag !important;',
+      '}',
+      'html body [data-side-panel-strip]' + S4 + ' .agy-aux-tab,',
+      'html body [data-side-panel-strip]' + S4 + ' [data-tab-id],',
+      'html body [data-side-panel-strip]' + S4 + ' button {',
+      '  -webkit-app-region: no-drag !important;',
+      '}',
+      '/* Floating minimalist left/right scroll chevrons for overflowing right-sidebar tabs */',
+      '.agy-strip-scroll-btn {',
+      '  position: fixed !important;',
+      '  z-index: 48 !important;',
+      '  display: none;',
+      '  align-items: center !important;',
+      '  justify-content: center !important;',
+      '  width: 20px !important;',
+      '  height: 24px !important;',
+      '  padding: 0 !important;',
+      '  margin: 0 !important;',
+      '  border-radius: 6px !important;',
+      '  border: 1px solid rgba(255, 255, 255, 0.11) !important;',
+      '  background: rgba(28, 28, 30, 0.92) !important;',
+      '  color: rgba(236, 236, 240, 0.86) !important;',
+      '  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36) !important;',
+      '  backdrop-filter: blur(8px) !important;',
+      '  -webkit-backdrop-filter: blur(8px) !important;',
+      '  cursor: pointer !important;',
+      '  -webkit-app-region: no-drag !important;',
+      '  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease !important;',
+      '}',
+      '.agy-strip-scroll-btn[data-visible="1"] {',
+      '  display: inline-flex !important;',
+      '}',
+      '.agy-strip-scroll-btn:hover {',
+      '  background: rgba(46, 46, 52, 0.96) !important;',
+      '  border-color: rgba(255, 255, 255, 0.22) !important;',
+      '  color: #ffffff !important;',
+      '}',
+      'html[data-agy-winter-light="1"] .agy-strip-scroll-btn {',
+      '  background: rgba(246, 245, 240, 0.94) !important;',
+      '  border-color: rgba(20, 22, 28, 0.14) !important;',
+      '  color: rgba(24, 26, 32, 0.84) !important;',
+      '  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12) !important;',
+      '}',
+      'html[data-agy-winter-light="1"] .agy-strip-scroll-btn:hover {',
+      '  background: rgba(236, 234, 226, 0.98) !important;',
+      '  border-color: rgba(20, 22, 28, 0.26) !important;',
+      '  color: #111216 !important;',
       '}',
       '/* Vertically center HTML window controls (— ❐ ×) on the exact same centerline as top-bar buttons when menubar is collapsed */',
       'html:not([data-agy-menubar-open="1"]) body [data-testid="custom-window-controls"]' + S4 + ',',
@@ -1602,9 +1688,9 @@
   function isOwnOverlayNode(el) {
     if (!el || el.nodeType !== 1) return false;
     const id = el.id || '';
-    if (id === HOST_ID || id === GARLAND_ID || id === HEADER_SEAM_ID || id === 'rudex-studio-host') return true;
+    if (id === HOST_ID || id === GARLAND_ID || id === HEADER_SEAM_ID || id === 'rudex-studio-host' || id === 'agy-strip-scroll-left' || id === 'agy-strip-scroll-right') return true;
     try {
-      if (el.closest && el.closest('#' + HOST_ID + ', #' + GARLAND_ID + ', #' + HEADER_SEAM_ID + ', #rudex-studio-host')) return true;
+      if (el.closest && el.closest('#' + HOST_ID + ', #' + GARLAND_ID + ', #' + HEADER_SEAM_ID + ', #rudex-studio-host, .agy-strip-scroll-btn')) return true;
     } catch (_) {}
     return false;
   }
@@ -1867,13 +1953,14 @@
           }
         }
 
-        // Reserve padding-right on [data-side-panel-strip] so tabs & '+' stop cleanly before the shifted [⤢][◫] cluster
+        // Reserve padding-right on [data-side-panel-strip] so tabs & '+' stop cleanly before the shifted [⤢][◫] cluster;
+        // when the right sidebar is narrow, stack tabs neatly below the top-right window controls so every tab gets full width.
         try {
           const strips = document.querySelectorAll('[data-side-panel-strip]');
           const shiftedClusterLeft = (minUnshiftedLeft < Infinity && currentRightShiftPx > 0)
             ? (minUnshiftedLeft - currentRightShiftPx)
             : safeRightLimit;
-          const desiredStripPad = clamp(Math.ceil(vw - shiftedClusterLeft) + 12, 140, 320);
+          const desiredStripPad = clamp(Math.ceil(vw - shiftedClusterLeft) + 6, 120, 280);
           if (document.documentElement && currentRightShiftPx > 0) {
             document.documentElement.style.setProperty('--agy-strip-pad-right', desiredStripPad + 'px');
           }
@@ -1882,9 +1969,19 @@
             const sr = sp.getBoundingClientRect();
             const needsPad = currentRightShiftPx > 0 && sr && sr.width > 120 && sr.right >= vw - 24 && sr.top <= row1MaxTop;
             if (needsPad) {
-              if (sp.getAttribute('data-agy-strip-pad') !== '1') sp.setAttribute('data-agy-strip-pad', '1');
-            } else if (sp.hasAttribute('data-agy-strip-pad')) {
-              sp.removeAttribute('data-agy-strip-pad');
+              const avail = sr.width - desiredStripPad;
+              const wasNarrow = sp.getAttribute('data-agy-strip-narrow') === '1';
+              const wantNarrow = wasNarrow ? (avail < 180) : (avail < 155);
+              if (wantNarrow) {
+                if (sp.getAttribute('data-agy-strip-narrow') !== '1') sp.setAttribute('data-agy-strip-narrow', '1');
+                if (sp.hasAttribute('data-agy-strip-pad')) sp.removeAttribute('data-agy-strip-pad');
+              } else {
+                if (sp.hasAttribute('data-agy-strip-narrow')) sp.removeAttribute('data-agy-strip-narrow');
+                if (sp.getAttribute('data-agy-strip-pad') !== '1') sp.setAttribute('data-agy-strip-pad', '1');
+              }
+            } else {
+              if (sp.hasAttribute('data-agy-strip-pad')) sp.removeAttribute('data-agy-strip-pad');
+              if (sp.hasAttribute('data-agy-strip-narrow')) sp.removeAttribute('data-agy-strip-narrow');
             }
           }
         } catch (_) {}
@@ -1974,6 +2071,14 @@
             markCleanTopEl(cNodes[k], true);
           }
         }
+      } else {
+        try {
+          const strips = document.querySelectorAll('[data-side-panel-strip]');
+          for (let i = 0; i < strips.length; i++) {
+            strips[i].removeAttribute('data-agy-strip-pad');
+            strips[i].removeAttribute('data-agy-strip-narrow');
+          }
+        } catch (_) {}
       }
 
       // 3) Find the left navigation button row ([|] ← → 🔍) now sitting flush at y=0..56 and insert compact A-logo button on the left!
@@ -2277,6 +2382,7 @@
       }
       if (document.documentElement && chatCanvasBg) {
         document.documentElement.style.setProperty('--agy-chat-canvas-bg', chatCanvasBg);
+        syncWcvCurtainColor(chatCanvasBg);
       }
 
       const hasCollapsedMenubar = syncCompactLogoMenu(vw, btns, hasHtmlCloseBtn, htmlWinCtrlMinLeft, htmlWinCtrlSet);
@@ -3240,6 +3346,14 @@
       ctx.restore();
     }
 
+    // 6) Keep live 3-layer browser viewport cutout crystal-clear (never float snow over active [data-browser-hole])
+    if (activeBrowserHoleRects.length > 0) {
+      for (let i = 0; i < activeBrowserHoleRects.length; i++) {
+        const hr = activeBrowserHoleRects[i];
+        ctx.clearRect(hr.x, hr.y, hr.w, hr.h);
+      }
+    }
+
     ctx.globalAlpha = 1;
   }
 
@@ -3311,6 +3425,8 @@
     readingRect = st.readingRect;
     syncCanvasSizes(st.fullRect, st.stageRect);
     syncHeaderSeamBridge();
+    syncBrowserHoleSupport();
+    syncSidePanelTabScroll();
     syncQuotaRingMounts();
     try {
       const settingsBtn = document.querySelector('[data-testid="settings-button"]');
@@ -5119,9 +5235,335 @@
     }, QUOTA_POLL_MS);
   }
 
+  // --- 3-Layer Browser Hole Support & Right-Sidebar Tab Strip Scroll Controller ---
+  let activeBrowserHoleRects = [];
+  let activeObservedHole = null;
+  let holeResizeObs = null;
+  let lastSyncedWcvCurtainHex = '';
+  let sidePanelScrollWired = false;
+  let stripScrollLeftBtn = null;
+  let stripScrollRightBtn = null;
+  let activeObservedStrip = null;
+  let activeObservedScroller = null;
+  let stripResizeObs = null;
+  let stripScrollHandlerBound = null;
+
+  function parseCssColorToHex6(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    const s = raw.trim();
+    if (/^#[0-9a-f]{6}$/i.test(s)) return s.toUpperCase();
+    const h3 = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(s);
+    if (h3) return ('#' + h3[1] + h3[1] + h3[2] + h3[2] + h3[3] + h3[3]).toUpperCase();
+    const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+%?))?\s*\)$/i.exec(s);
+    if (!rgb) return '';
+    if (rgb[4] !== undefined) {
+      const a = rgb[4].endsWith('%') ? parseFloat(rgb[4]) / 100 : parseFloat(rgb[4]);
+      if (!Number.isFinite(a) || a < 0.99) return '';
+    }
+    const h2 = (v) => clamp(Math.round(Number(v) || 0), 0, 255).toString(16).padStart(2, '0');
+    return ('#' + h2(rgb[1]) + h2(rgb[2]) + h2(rgb[3])).toUpperCase();
+  }
+
+  function syncWcvCurtainColor(rawColor) {
+    if (window.__AGY_NEWCHAT_BG_PREVIEW__) return;
+    try {
+      const hex = parseCssColorToHex6(rawColor);
+      if (!hex || hex === lastSyncedWcvCurtainHex) return;
+      lastSyncedWcvCurtainHex = hex;
+      const ipc = getIpcRenderer();
+      if (ipc && typeof ipc.invoke === 'function') {
+        void ipc.invoke('wcv:set-theme-color', hex).catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function syncBrowserHoleSupport() {
+    try {
+      const rbg = document.getElementById('rudex-bg');
+      const hasRudexCanvasNoWp = Boolean(rudexDetectedOnPage && !rbg);
+      if (document.documentElement) {
+        if (hasRudexCanvasNoWp) {
+          if (document.documentElement.getAttribute('data-agy-rudex-canvas') !== '1') {
+            document.documentElement.setAttribute('data-agy-rudex-canvas', '1');
+          }
+        } else if (document.documentElement.hasAttribute('data-agy-rudex-canvas')) {
+          document.documentElement.removeAttribute('data-agy-rudex-canvas');
+        }
+      }
+
+      const holes = document.querySelectorAll('[data-browser-hole]:not([data-browser-hole="false"])');
+      const nextRects = [];
+      let primaryHole = null;
+      for (let i = 0; holes && i < holes.length; i++) {
+        const h = holes[i];
+        if (!h || !isElementVisible(h)) continue;
+        const r = h.getBoundingClientRect();
+        if (r && r.width >= 20 && r.height >= 20) {
+          if (!primaryHole) primaryHole = h;
+          nextRects.push({ x: r.left, y: r.top, w: r.width, h: r.height });
+        }
+      }
+      activeBrowserHoleRects = nextRects;
+      if (primaryHole !== activeObservedHole && typeof ResizeObserver === 'function') {
+        activeObservedHole = primaryHole;
+        try {
+          if (holeResizeObs) holeResizeObs.disconnect();
+          if (primaryHole) {
+            holeResizeObs = new ResizeObserver(() => {
+              syncBrowserHoleSupport();
+            });
+            holeResizeObs.observe(primaryHole);
+          }
+        } catch (_) {}
+      }
+
+      if (rbg) {
+        if (nextRects.length > 0 && document.body && document.body.getAttribute('data-has-browser-hole') === 'true') {
+          const parts = ['0px 0px', '100% 0px', '100% 100%', '0px 100%', '0px 0px'];
+          for (let i = 0; i < nextRects.length; i++) {
+            const hr = nextRects[i];
+            const x0 = Math.max(0, Math.floor(hr.x));
+            const y0 = Math.max(0, Math.floor(hr.y));
+            const x1 = Math.ceil(hr.x + hr.w);
+            const y1 = Math.ceil(hr.y + hr.h);
+            parts.push(
+              x0 + 'px ' + y0 + 'px',
+              x0 + 'px ' + y1 + 'px',
+              x1 + 'px ' + y1 + 'px',
+              x1 + 'px ' + y0 + 'px',
+              x0 + 'px ' + y0 + 'px',
+              '0px 0px'
+            );
+          }
+          const nextClip = 'polygon(evenodd, ' + parts.join(', ') + ')';
+          if (rbg.style.clipPath !== nextClip) rbg.style.clipPath = nextClip;
+        } else if (rbg.style.clipPath) {
+          rbg.style.clipPath = '';
+        }
+      }
+    } catch (_) {}
+  }
+
+  function findSidePanelTabScroller(strip) {
+    if (!strip || strip.nodeType !== 1) return null;
+    try {
+      const explicit = strip.querySelector('[data-testid="side-panel-custom-view-tabs"], div[class*="overflow-x-auto"]');
+      if (explicit && isElementVisible(explicit)) return explicit;
+      const kids = strip.children || [];
+      for (let i = 0; i < kids.length; i++) {
+        const k = kids[i];
+        if (!k || !isElementVisible(k)) continue;
+        if (k.scrollWidth > k.clientWidth + 1) return k;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function hasBlockingTopOverlay() {
+    try {
+      const overlays = document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [data-popover-popup], [data-menu-popup]');
+      for (let i = 0; overlays && i < overlays.length; i++) {
+        if (isElementVisible(overlays[i])) return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function ensureStripScrollButtons() {
+    if (!document.body) return;
+    if (!stripScrollLeftBtn || !document.body.contains(stripScrollLeftBtn)) {
+      stripScrollLeftBtn = document.createElement('button');
+      stripScrollLeftBtn.id = 'agy-strip-scroll-left';
+      stripScrollLeftBtn.type = 'button';
+      stripScrollLeftBtn.className = 'agy-strip-scroll-btn';
+      stripScrollLeftBtn.setAttribute('data-rudex-ignore', '1');
+      stripScrollLeftBtn.setAttribute('aria-label', 'Scroll tabs left');
+      stripScrollLeftBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 2.5L4 6l3.5 3.5"/></svg>';
+      stripScrollLeftBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        scrollActiveTabStrip(-1);
+      });
+      document.body.appendChild(stripScrollLeftBtn);
+    }
+    if (!stripScrollRightBtn || !document.body.contains(stripScrollRightBtn)) {
+      stripScrollRightBtn = document.createElement('button');
+      stripScrollRightBtn.id = 'agy-strip-scroll-right';
+      stripScrollRightBtn.type = 'button';
+      stripScrollRightBtn.className = 'agy-strip-scroll-btn';
+      stripScrollRightBtn.setAttribute('data-rudex-ignore', '1');
+      stripScrollRightBtn.setAttribute('aria-label', 'Scroll tabs right');
+      stripScrollRightBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg>';
+      stripScrollRightBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        scrollActiveTabStrip(1);
+      });
+      document.body.appendChild(stripScrollRightBtn);
+    }
+  }
+
+  function hideStripScrollButtons() {
+    if (stripScrollLeftBtn && stripScrollLeftBtn.hasAttribute('data-visible')) {
+      stripScrollLeftBtn.removeAttribute('data-visible');
+    }
+    if (stripScrollRightBtn && stripScrollRightBtn.hasAttribute('data-visible')) {
+      stripScrollRightBtn.removeAttribute('data-visible');
+    }
+  }
+
+  function scrollActiveTabStrip(dir) {
+    const sc = activeObservedScroller;
+    if (!sc || !document.body.contains(sc)) return;
+    const step = Math.max(110, Math.round((sc.clientWidth || 160) * 0.72));
+    try {
+      if (typeof sc.scrollBy === 'function') {
+        sc.scrollBy({ left: dir * step, behavior: 'smooth' });
+      } else {
+        sc.scrollLeft += dir * step;
+      }
+    } catch (_) {
+      sc.scrollLeft += dir * step;
+    }
+    updateSidePanelScrollButtons();
+    window.setTimeout(updateSidePanelScrollButtons, 160);
+    window.setTimeout(updateSidePanelScrollButtons, 360);
+  }
+
+  function updateSidePanelScrollButtons() {
+    if (!stripScrollLeftBtn || !stripScrollRightBtn) return;
+    const sc = activeObservedScroller;
+    if (!sc || !document.body.contains(sc) || !isElementVisible(sc) || hasBlockingTopOverlay()) {
+      hideStripScrollButtons();
+      return;
+    }
+    const maxScroll = Math.max(0, (sc.scrollWidth || 0) - (sc.clientWidth || 0));
+    if (maxScroll <= 2) {
+      hideStripScrollButtons();
+      return;
+    }
+    const sr = sc.getBoundingClientRect();
+    if (!sr || sr.width < 36 || sr.height < 16) {
+      hideStripScrollButtons();
+      return;
+    }
+    const topPx = Math.round(sr.top + (sr.height - 24) * 0.5);
+    const canLeft = (sc.scrollLeft || 0) > 2;
+    const canRight = (sc.scrollLeft || 0) < maxScroll - 2;
+
+    if (canLeft) {
+      stripScrollLeftBtn.style.left = Math.round(sr.left + 1) + 'px';
+      stripScrollLeftBtn.style.top = topPx + 'px';
+      if (stripScrollLeftBtn.getAttribute('data-visible') !== '1') {
+        stripScrollLeftBtn.setAttribute('data-visible', '1');
+      }
+    } else if (stripScrollLeftBtn.hasAttribute('data-visible')) {
+      stripScrollLeftBtn.removeAttribute('data-visible');
+    }
+
+    if (canRight) {
+      stripScrollRightBtn.style.left = Math.round(sr.right - 21) + 'px';
+      stripScrollRightBtn.style.top = topPx + 'px';
+      if (stripScrollRightBtn.getAttribute('data-visible') !== '1') {
+        stripScrollRightBtn.setAttribute('data-visible', '1');
+      }
+    } else if (stripScrollRightBtn.hasAttribute('data-visible')) {
+      stripScrollRightBtn.removeAttribute('data-visible');
+    }
+  }
+
+  function syncSidePanelTabScroll() {
+    try {
+      ensureStripScrollButtons();
+      const strips = document.querySelectorAll('[data-side-panel-strip]');
+      let pickedStrip = null;
+      let pickedScroller = null;
+      for (let i = 0; strips && i < strips.length; i++) {
+        const sp = strips[i];
+        if (!sp || !isElementVisible(sp)) continue;
+        const sc = findSidePanelTabScroller(sp);
+        if (sc) {
+          pickedStrip = sp;
+          pickedScroller = sc;
+          if (sc.scrollWidth > sc.clientWidth + 2) break;
+        }
+      }
+
+      if (pickedScroller !== activeObservedScroller) {
+        if (activeObservedScroller && stripScrollHandlerBound) {
+          try { activeObservedScroller.removeEventListener('scroll', stripScrollHandlerBound); } catch (_) {}
+        }
+        activeObservedScroller = pickedScroller;
+        if (activeObservedScroller) {
+          stripScrollHandlerBound = () => updateSidePanelScrollButtons();
+          activeObservedScroller.addEventListener('scroll', stripScrollHandlerBound, { passive: true });
+        }
+      }
+
+      if (pickedStrip !== activeObservedStrip && typeof ResizeObserver === 'function') {
+        activeObservedStrip = pickedStrip;
+        try {
+          if (stripResizeObs) stripResizeObs.disconnect();
+          if (pickedStrip) {
+            stripResizeObs = new ResizeObserver(() => {
+              syncBrowserHoleSupport();
+              scheduleRefresh(30);
+              updateSidePanelScrollButtons();
+            });
+            stripResizeObs.observe(pickedStrip);
+            if (pickedScroller && pickedScroller !== pickedStrip) {
+              stripResizeObs.observe(pickedScroller);
+            }
+          }
+        } catch (_) {}
+      }
+
+      updateSidePanelScrollButtons();
+    } catch (_) {}
+  }
+
+  function initSidePanelTabScroll() {
+    if (sidePanelScrollWired) return;
+    sidePanelScrollWired = true;
+    ensureStripScrollButtons();
+
+    // Capture-phase mouse wheel over any [data-side-panel-strip]:
+    // converts vertical wheel into natural horizontal tab scrolling (wheel down -> right, wheel up -> left)
+    // and overrides Antigravity's inverted `scrollLeft -= deltaY` handler so tabs never get stuck at scrollLeft=0.
+    window.addEventListener('wheel', (ev) => {
+      try {
+        if (!ev || ev.ctrlKey || ev.metaKey) return;
+        const target = ev.target && ev.target.nodeType === 3 ? ev.target.parentElement : ev.target;
+        const strip = target && target.closest ? target.closest('[data-side-panel-strip]') : null;
+        if (!strip) return;
+        const sc = findSidePanelTabScroller(strip);
+        if (!sc || sc.scrollWidth <= sc.clientWidth + 1) return;
+
+        const dx = Number(ev.deltaX) || 0;
+        const dy = Number(ev.deltaY) || 0;
+        const modeScale = ev.deltaMode === 1 ? 28 : (ev.deltaMode === 2 ? Math.max(120, sc.clientWidth) : 1);
+
+        if (Math.abs(dy) >= Math.abs(dx) && dy !== 0) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const step = clamp(dy * modeScale, -280, 280);
+          sc.scrollLeft += step;
+          activeObservedScroller = sc;
+          updateSidePanelScrollButtons();
+        } else if (dx !== 0 && !sc.contains(target)) {
+          ev.preventDefault();
+          sc.scrollLeft += clamp(dx * modeScale, -280, 280);
+          activeObservedScroller = sc;
+          updateSidePanelScrollButtons();
+        }
+      } catch (_) {}
+    }, { capture: true, passive: false });
+  }
+
   function boot() {
     initReplyChime();
     initQuotaRing();
+    initSidePanelTabScroll();
     applyPendingPresetIfAny();
     refreshState();
     try {
@@ -5130,8 +5572,8 @@
         const mo = new MutationObserver((muts) => {
           for (let i = 0; i < muts.length; i++) {
             const t = muts[i].target;
-            if (t && (t === hostEl || t === garlandHostEl || t === headerSeamEl || t === quotaPopoverEl || (t.closest && (
-              t.closest('#' + HOST_ID) || t.closest('#' + GARLAND_ID) || t.closest('#' + HEADER_SEAM_ID) || t.closest('#rudex-studio-host') || t.closest('#agy-quota-ring-popover') || t.closest('.agy-quota-ring-btn')
+            if (t && (t === hostEl || t === garlandHostEl || t === headerSeamEl || t === quotaPopoverEl || t === stripScrollLeftBtn || t === stripScrollRightBtn || (t.closest && (
+              t.closest('#' + HOST_ID) || t.closest('#' + GARLAND_ID) || t.closest('#' + HEADER_SEAM_ID) || t.closest('#rudex-studio-host') || t.closest('#agy-quota-ring-popover') || t.closest('.agy-quota-ring-btn') || t.closest('.agy-strip-scroll-btn')
             )))) {
               continue;
             }
@@ -5140,6 +5582,15 @@
           }
         });
         mo.observe(root, { childList: true, subtree: true });
+      }
+      if (document.body && typeof MutationObserver === 'function') {
+        const holeAttrMo = new MutationObserver(() => {
+          syncBrowserHoleSupport();
+        });
+        holeAttrMo.observe(document.body, {
+          attributes: true,
+          attributeFilter: ['data-has-browser-hole', 'data-has-three-layer-browser-hole'],
+        });
       }
     } catch (_) {}
 

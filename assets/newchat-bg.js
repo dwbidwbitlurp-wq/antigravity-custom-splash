@@ -1033,9 +1033,23 @@
       '  backdrop-filter: none !important;',
       '  -webkit-backdrop-filter: none !important;',
       '}',
-      'html[data-agy-rudex-canvas="1"][data-has-browser-hole="true"] body[data-has-browser-hole="true"] .agy-inset-shell' + S4 + ',',
-      'html[data-agy-rudex-canvas="1"][data-has-browser-hole="true"] body[data-has-browser-hole="true"] .agy-shell' + S4 + ' {',
+      'html[data-agy-rudex-canvas="1"] .agy-inset-shell' + S4 + ',',
+      'html[data-agy-rudex-canvas="1"] .agy-shell' + S4 + ' {',
       '  --shell-canvas: var(--agy-chat-canvas-bg, var(--bg-canvas, var(--background)));',
+      '}',
+      '/* Strip Antigravity 2.39+ opaque bg-[var(--shell-canvas)] rectangle behind top-right window controls & right cluster (z-50) so aurora & header flow seamlessly behind — ❐ × */',
+      'html body [data-testid="window-controls-reserve"]' + S4 + ',',
+      'html body [data-testid="legacy-window-controls-reserve"]' + S4 + ',',
+      'html body [data-testid="right-cluster-fade"]' + S4 + ',',
+      'html body [data-testid="custom-window-controls"]' + S4 + ',',
+      'html body [data-window-controls]' + S4 + ',',
+      'html body div:has(> [data-testid="window-controls-reserve"])' + S4 + ',',
+      'html body div:has(> [data-testid="toggle-aux-sidebar"])' + S4 + ',',
+      'html body div:has(> [data-testid="toggle-maximize-pane"])' + S4 + ' {',
+      '  background: transparent !important;',
+      '  background-color: transparent !important;',
+      '  background-image: none !important;',
+      '  box-shadow: none !important;',
       '}',
       'html[data-agy-menubar-open="1"] body [data-agy-menubar-row="1"]' + S3 + ' {',
       '  background-color: var(--agy-chat-canvas-bg, var(--bg-canvas, #191919)) !important;',
@@ -1953,8 +1967,9 @@
           }
         }
 
-        // Reserve padding-right on [data-side-panel-strip] so tabs & '+' stop cleanly before the shifted [⤢][◫] cluster;
-        // when the right sidebar is narrow, stack tabs neatly below the top-right window controls so every tab gets full width.
+        // Reserve padding-right on [data-side-panel-strip] so tabs & '+' stop cleanly before the top-right cluster;
+        // when the right sidebar is narrow (both legacy shift & Antigravity 2.39+ native window-controls-reserve),
+        // stack tabs neatly below the top-right window controls so every tab gets 100% of the sidebar width.
         try {
           const strips = document.querySelectorAll('[data-side-panel-strip]');
           const shiftedClusterLeft = (minUnshiftedLeft < Infinity && currentRightShiftPx > 0)
@@ -1964,12 +1979,29 @@
           if (document.documentElement && currentRightShiftPx > 0) {
             document.documentElement.style.setProperty('--agy-strip-pad-right', desiredStripPad + 'px');
           }
+          let rightCornerOccupiedPx = currentRightShiftPx > 0 ? desiredStripPad : 0;
+          try {
+            const rcReserve = document.querySelector('[data-testid="window-controls-reserve"]');
+            const rcAuxBtn = document.querySelector('[data-testid="toggle-aux-sidebar"]');
+            const rcWrap = (rcReserve && rcReserve.parentElement)
+              || (rcAuxBtn && rcAuxBtn.parentElement && rcAuxBtn.parentElement.parentElement)
+              || null;
+            if (rcWrap && isElementVisible(rcWrap)) {
+              const rcr = rcWrap.getBoundingClientRect();
+              if (rcr && rcr.width >= 40 && rcr.right >= vw - 24 && rcr.top <= row1MaxTop) {
+                rightCornerOccupiedPx = Math.max(rightCornerOccupiedPx, Math.ceil(vw - rcr.left) + 6);
+              }
+            }
+          } catch (_) {}
+          if (hasHtmlCloseBtn && htmlWinCtrlMinLeft < vw - 30) {
+            rightCornerOccupiedPx = Math.max(rightCornerOccupiedPx, Math.ceil(vw - htmlWinCtrlMinLeft) + 6);
+          }
           for (let i = 0; i < strips.length; i++) {
             const sp = strips[i];
             const sr = sp.getBoundingClientRect();
-            const needsPad = currentRightShiftPx > 0 && sr && sr.width > 120 && sr.right >= vw - 24 && sr.top <= row1MaxTop;
-            if (needsPad) {
-              const avail = sr.width - desiredStripPad;
+            const isAtTopRight = Boolean(sr && sr.width > 120 && sr.right >= vw - 24 && sr.top <= row1MaxTop);
+            if (isAtTopRight && rightCornerOccupiedPx >= 90) {
+              const avail = sr.width - rightCornerOccupiedPx;
               const wasNarrow = sp.getAttribute('data-agy-strip-narrow') === '1';
               const wantNarrow = wasNarrow ? (avail < 180) : (avail < 155);
               if (wantNarrow) {
@@ -1977,7 +2009,11 @@
                 if (sp.hasAttribute('data-agy-strip-pad')) sp.removeAttribute('data-agy-strip-pad');
               } else {
                 if (sp.hasAttribute('data-agy-strip-narrow')) sp.removeAttribute('data-agy-strip-narrow');
-                if (sp.getAttribute('data-agy-strip-pad') !== '1') sp.setAttribute('data-agy-strip-pad', '1');
+                if (currentRightShiftPx > 0) {
+                  if (sp.getAttribute('data-agy-strip-pad') !== '1') sp.setAttribute('data-agy-strip-pad', '1');
+                } else if (sp.hasAttribute('data-agy-strip-pad')) {
+                  sp.removeAttribute('data-agy-strip-pad');
+                }
               }
             } else {
               if (sp.hasAttribute('data-agy-strip-pad')) sp.removeAttribute('data-agy-strip-pad');

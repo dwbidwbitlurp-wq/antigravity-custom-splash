@@ -1300,6 +1300,9 @@
       '  color: inherit !important;',
       '  opacity: 0.92 !important;',
       '}',
+      'html body .agy-subagent-model-effort:empty' + S4 + ' {',
+      '  display: none !important;',
+      '}',
       'html[data-agy-winter-light="1"] body .agy-subagent-model-effort' + S4 + ' {',
       '  background: rgba(0, 0, 0, 0.065) !important;',
       '}',
@@ -4583,19 +4586,34 @@
             var reqModel = pc2.requestedModel;
             if (clientModelConfigs && clientModelConfigs.length > 0) {
               var matched = null;
-              for (var ci = 0; ci < clientModelConfigs.length; ci++) {
-                var k = clientModelConfigs[ci];
-                var moa = k && k.modelOrAlias;
-                if (!moa || !moa.choice) continue;
-                var ok = false;
-                if (planModel !== undefined) {
-                  ok = moa.choice.case === 'model' && moa.choice.value === planModel;
-                } else if (reqModel && reqModel.choice && reqModel.choice.value) {
-                  ok = reqModel.choice.case === moa.choice.case && reqModel.choice.value === moa.choice.value;
-                } else if (rawName && k.modelId === rawName) {
-                  ok = true;
+              if (planModel !== undefined) {
+                for (var ci1 = 0; ci1 < clientModelConfigs.length; ci1++) {
+                  var k1 = clientModelConfigs[ci1];
+                  var moa1 = k1 && k1.modelOrAlias;
+                  if (moa1 && moa1.choice && moa1.choice.case === 'model' && moa1.choice.value === planModel) {
+                    matched = k1;
+                    break;
+                  }
                 }
-                if (ok) { matched = k; break; }
+              }
+              if (!matched && reqModel && reqModel.choice && reqModel.choice.value) {
+                for (var ci2 = 0; ci2 < clientModelConfigs.length; ci2++) {
+                  var k2 = clientModelConfigs[ci2];
+                  var moa2 = k2 && k2.modelOrAlias;
+                  if (moa2 && moa2.choice && reqModel.choice.case === moa2.choice.case && reqModel.choice.value === moa2.choice.value) {
+                    matched = k2;
+                    break;
+                  }
+                }
+              }
+              if (!matched && rawName) {
+                for (var ci3 = 0; ci3 < clientModelConfigs.length; ci3++) {
+                  var k3 = clientModelConfigs[ci3];
+                  if (k3 && (k3.modelId === rawName || k3.modelName === rawName)) {
+                    matched = k3;
+                    break;
+                  }
+                }
               }
               if (matched && typeof matched.label === 'string' && matched.label.trim()) {
                 resolvedLabel = matched.label.trim();
@@ -5933,6 +5951,23 @@
     if (m && m[1] && m[2]) {
       return { name: m[1].trim(), effort: m[2].trim() };
     }
+    // Fallback for raw backend model slugs such as "gemini-4-hydrogen-tiered-high"
+    if (/^[a-z0-9._-]+$/i.test(s) && s.includes('-')) {
+      let effort = '';
+      let base = s;
+      const em = base.match(/^(.*?)[-_](xhigh|very[-_]?high|high|medium|low|minimal|none)$/i);
+      if (em && em[1] && em[2]) {
+        base = em[1];
+        effort = em[2].replace(/[-_]+/g, ' ').trim();
+      }
+      base = base
+        .replace(/[-_](?:tiered|preview|experimental|exp)$/i, '')
+        .replace(/[-_]tiered(?=[-_]|$)/gi, '')
+        .replace(/[-_]+/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+      if (base) return { name: base, effort };
+    }
     return { name: s, effort: '' };
   }
 
@@ -6022,10 +6057,10 @@
           if (effortEl) {
             if (parts.effort) {
               effortEl.textContent = parts.effort;
-              effortEl.style.display = '';
+              effortEl.style.removeProperty('display');
             } else {
               effortEl.textContent = '';
-              effortEl.style.display = 'none';
+              effortEl.style.setProperty('display', 'none', 'important');
             }
           }
         }

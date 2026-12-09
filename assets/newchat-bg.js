@@ -4434,11 +4434,196 @@
       return quotaRefreshInflight;
     }
 
+    function getReactFiberMainWorld(el) {
+      if (!el) return null;
+      try {
+        var keys = Object.keys(el);
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i];
+          if (k.indexOf('__reactFiber$') === 0 || k.indexOf('__reactInternalInstance$') === 0) {
+            return el[k] || null;
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function resolveSubagentModelMainWorld(footer) {
+      var isSubagent = false;
+      var fallbackLabel = '';
+      var provider = null;
+      var clientModelConfigs = null;
+      try {
+        var fib = getReactFiberMainWorld(footer);
+        var hops = 0;
+        while (fib && hops < 85) {
+          var p = fib.memoizedProps;
+          if (p && typeof p === 'object') {
+            if (typeof p.isSubagent === 'boolean' && p.isSubagent) isSubagent = true;
+            if (!fallbackLabel && p.currentModelConfig && typeof p.currentModelConfig.label === 'string' && p.currentModelConfig.label.trim()) {
+              fallbackLabel = p.currentModelConfig.label.trim();
+            }
+            if (!provider && p.cascadeContext && p.cascadeContext.state && p.cascadeContext.state.agentStateProvider) {
+              provider = p.cascadeContext.state.agentStateProvider;
+            }
+            if (!provider && p.value && typeof p.value === 'object' && p.value.cascadeContext && p.value.cascadeContext.state && p.value.cascadeContext.state.agentStateProvider) {
+              provider = p.value.cascadeContext.state.agentStateProvider;
+            }
+            if (!clientModelConfigs && p.userStatus && p.userStatus.cascadeModelConfigData && Array.isArray(p.userStatus.cascadeModelConfigData.clientModelConfigs)) {
+              clientModelConfigs = p.userStatus.cascadeModelConfigData.clientModelConfigs;
+            }
+            if (!clientModelConfigs && p.value && typeof p.value === 'object') {
+              if (p.value.userStatus && p.value.userStatus.cascadeModelConfigData && Array.isArray(p.value.userStatus.cascadeModelConfigData.clientModelConfigs)) {
+                clientModelConfigs = p.value.userStatus.cascadeModelConfigData.clientModelConfigs;
+              } else if (p.value.store && typeof p.value.store.getState === 'function') {
+                var st1 = p.value.store.getState();
+                if (st1 && st1.userStatus && st1.userStatus.cascadeModelConfigData && Array.isArray(st1.userStatus.cascadeModelConfigData.clientModelConfigs)) {
+                  clientModelConfigs = st1.userStatus.cascadeModelConfigData.clientModelConfigs;
+                }
+              }
+            }
+            if (!clientModelConfigs && p.store && typeof p.store.getState === 'function') {
+              var st2 = p.store.getState();
+              if (st2 && st2.userStatus && st2.userStatus.cascadeModelConfigData && Array.isArray(st2.userStatus.cascadeModelConfigData.clientModelConfigs)) {
+                clientModelConfigs = st2.userStatus.cascadeModelConfigData.clientModelConfigs;
+              }
+            }
+          }
+          // Fallback: scan hook chain for agentStateProvider (from QJ(cascadeId) on AgentInputBox)
+          if (!provider && fib.memoizedState && hops < 16) {
+            var h = fib.memoizedState;
+            var hc = 0;
+            while (h && hc < 40) {
+              var ms = h.memoizedState;
+              if (ms && typeof ms === 'object') {
+                if (typeof ms.getState === 'function') {
+                  try {
+                    var hs = ms.getState();
+                    if (hs && hs.trajectorySlice && Array.isArray(hs.trajectorySlice.generatorMetadatasInSlice)) {
+                      provider = ms;
+                      break;
+                    }
+                  } catch (_) {}
+                } else if (ms.value && typeof ms.value === 'object' && typeof ms.value.getState === 'function') {
+                  try {
+                    var hs2 = ms.value.getState();
+                    if (hs2 && hs2.trajectorySlice && Array.isArray(hs2.trajectorySlice.generatorMetadatasInSlice)) {
+                      provider = ms.value;
+                      break;
+                    }
+                  } catch (_) {}
+                }
+              }
+              h = h.next;
+              hc++;
+            }
+          }
+          fib = fib.return;
+          hops++;
+        }
+      } catch (_) {}
+
+      var resolvedLabel = '';
+      try {
+        var st = provider && typeof provider.getState === 'function' ? provider.getState() : null;
+        var metas = st && st.trajectorySlice && Array.isArray(st.trajectorySlice.generatorMetadatasInSlice)
+          ? st.trajectorySlice.generatorMetadatasInSlice
+          : null;
+        if (metas && metas.length > 0) {
+          var picked = null;
+          for (var i = metas.length - 1; i >= 0; i--) {
+            var m = metas[i];
+            var pc = m && m.plannerConfig;
+            var cm = m && m.metadata && m.metadata.case === 'chatModel' ? m.metadata.value && m.metadata.value.model : undefined;
+            if ((pc && pc.planModel !== undefined && pc.planModel !== 0) || (pc && pc.requestedModel !== undefined) || (pc && pc.modelName) || (cm !== undefined && cm !== 0)) {
+              picked = m;
+              break;
+            }
+          }
+          if (!picked) picked = metas[metas.length - 1];
+          if (picked) {
+            var pc2 = picked.plannerConfig || {};
+            var rawName = typeof pc2.modelName === 'string' ? pc2.modelName.trim() : '';
+            var chatModel = picked.metadata && picked.metadata.case === 'chatModel' && picked.metadata.value && picked.metadata.value.model > 0
+              ? picked.metadata.value.model
+              : undefined;
+            var planModel = (pc2.planModel !== undefined && pc2.planModel > 0) ? pc2.planModel : chatModel;
+            var reqModel = pc2.requestedModel;
+            if (clientModelConfigs && clientModelConfigs.length > 0) {
+              var matched = null;
+              for (var ci = 0; ci < clientModelConfigs.length; ci++) {
+                var k = clientModelConfigs[ci];
+                var moa = k && k.modelOrAlias;
+                if (!moa || !moa.choice) continue;
+                var ok = false;
+                if (planModel !== undefined) {
+                  ok = moa.choice.case === 'model' && moa.choice.value === planModel;
+                } else if (reqModel && reqModel.choice && reqModel.choice.value) {
+                  ok = reqModel.choice.case === moa.choice.case && reqModel.choice.value === moa.choice.value;
+                } else if (rawName && k.modelId === rawName) {
+                  ok = true;
+                }
+                if (ok) { matched = k; break; }
+              }
+              if (matched && typeof matched.label === 'string' && matched.label.trim()) {
+                resolvedLabel = matched.label.trim();
+              }
+            }
+            if (!resolvedLabel && rawName && !/^MODEL_PLACEHOLDER_/i.test(rawName)) {
+              resolvedLabel = rawName;
+            }
+          }
+        }
+      } catch (_) {}
+
+      return {
+        isSubagent: isSubagent,
+        label: resolvedLabel || fallbackLabel || '',
+      };
+    }
+
+    function syncMainWorldSubagentModels() {
+      try {
+        var footers = document.querySelectorAll('.agy-composer-footer');
+        for (var i = 0; i < footers.length; i++) {
+          var f = footers[i];
+          if (!f) continue;
+          if (f.querySelector('[data-testid="model-selector-trigger"]')) {
+            if (f.hasAttribute('data-agy-subagent-model-label')) f.removeAttribute('data-agy-subagent-model-label');
+            if (f.hasAttribute('data-agy-is-subagent')) f.removeAttribute('data-agy-is-subagent');
+            continue;
+          }
+          var info = resolveSubagentModelMainWorld(f);
+          if (info.isSubagent) {
+            if (f.getAttribute('data-agy-is-subagent') !== '1') f.setAttribute('data-agy-is-subagent', '1');
+            if (info.label) {
+              if (f.getAttribute('data-agy-subagent-model-label') !== info.label) {
+                f.setAttribute('data-agy-subagent-model-label', info.label);
+              }
+            } else if (f.hasAttribute('data-agy-subagent-model-label')) {
+              f.removeAttribute('data-agy-subagent-model-label');
+            }
+          } else {
+            if (f.hasAttribute('data-agy-is-subagent')) f.removeAttribute('data-agy-is-subagent');
+            if (f.hasAttribute('data-agy-subagent-model-label')) f.removeAttribute('data-agy-subagent-model-label');
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (typeof window.setInterval === 'function') {
+      window.setInterval(function () {
+        if (!document.hidden) syncMainWorldSubagentModels();
+      }, 1500);
+    }
+
     window.addEventListener('message', function (ev) {
       if (!ev || ev.source !== window || !ev.data || typeof ev.data !== 'object') return;
       if (ev.data.__agyCsBridge === 'force-refresh-quota') {
         var p = ev.data.payload && typeof ev.data.payload === 'object' ? ev.data.payload : {};
         runForceQuotaRefresh(p.locale || getUiLocaleHint());
+      } else if (ev.data.__agyCsBridge === 'sync-subagent-models') {
+        syncMainWorldSubagentModels();
       }
     });
   }
@@ -5707,121 +5892,7 @@
     }, { capture: true, passive: false });
   }
 
-  function getReactFiberForEl(el) {
-    if (!el) return null;
-    try {
-      const keys = Object.keys(el);
-      for (let i = 0; i < keys.length; i++) {
-        const k = keys[i];
-        if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) {
-          return el[k] || null;
-        }
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  function resolveSubagentModelInfo(footer) {
-    let isSubagent = false;
-    let fallbackLabel = '';
-    let cascadeContext = null;
-    let clientModelConfigs = null;
-    try {
-      let fib = getReactFiberForEl(footer);
-      let hops = 0;
-      while (fib && hops < 70) {
-        const p = fib.memoizedProps;
-        if (p && typeof p === 'object') {
-          if (typeof p.isSubagent === 'boolean' && p.isSubagent) isSubagent = true;
-          if (!fallbackLabel && p.currentModelConfig && typeof p.currentModelConfig.label === 'string' && p.currentModelConfig.label.trim()) {
-            fallbackLabel = p.currentModelConfig.label.trim();
-          }
-          if (!cascadeContext && p.cascadeContext && p.cascadeContext.state && p.cascadeContext.state.agentStateProvider) {
-            cascadeContext = p.cascadeContext;
-          }
-          if (!cascadeContext && p.value && typeof p.value === 'object' && p.value.cascadeContext && p.value.cascadeContext.state && p.value.cascadeContext.state.agentStateProvider) {
-            cascadeContext = p.value.cascadeContext;
-          }
-          if (!clientModelConfigs && p.userStatus && p.userStatus.cascadeModelConfigData && Array.isArray(p.userStatus.cascadeModelConfigData.clientModelConfigs)) {
-            clientModelConfigs = p.userStatus.cascadeModelConfigData.clientModelConfigs;
-          }
-          if (!clientModelConfigs && p.value && typeof p.value === 'object') {
-            if (p.value.userStatus && p.value.userStatus.cascadeModelConfigData && Array.isArray(p.value.userStatus.cascadeModelConfigData.clientModelConfigs)) {
-              clientModelConfigs = p.value.userStatus.cascadeModelConfigData.clientModelConfigs;
-            } else if (p.value.store && typeof p.value.store.getState === 'function') {
-              const st = p.value.store.getState();
-              if (st && st.userStatus && st.userStatus.cascadeModelConfigData && Array.isArray(st.userStatus.cascadeModelConfigData.clientModelConfigs)) {
-                clientModelConfigs = st.userStatus.cascadeModelConfigData.clientModelConfigs;
-              }
-            }
-          }
-          if (!clientModelConfigs && p.store && typeof p.store.getState === 'function') {
-            const st = p.store.getState();
-            if (st && st.userStatus && st.userStatus.cascadeModelConfigData && Array.isArray(st.userStatus.cascadeModelConfigData.clientModelConfigs)) {
-              clientModelConfigs = st.userStatus.cascadeModelConfigData.clientModelConfigs;
-            }
-          }
-        }
-        fib = fib.return;
-        hops++;
-      }
-    } catch (_) {}
-
-    let resolvedLabel = '';
-    try {
-      const provider = cascadeContext && cascadeContext.state && cascadeContext.state.agentStateProvider;
-      const st = provider && typeof provider.getState === 'function' ? provider.getState() : null;
-      const metas = st && st.trajectorySlice && Array.isArray(st.trajectorySlice.generatorMetadatasInSlice)
-        ? st.trajectorySlice.generatorMetadatasInSlice
-        : null;
-      if (metas && metas.length > 0) {
-        let picked = null;
-        for (let i = metas.length - 1; i >= 0; i--) {
-          const m = metas[i];
-          const pc = m && m.plannerConfig;
-          const cm = m && m.metadata && m.metadata.case === 'chatModel' ? m.metadata.value && m.metadata.value.model : undefined;
-          if ((pc && pc.planModel !== undefined && pc.planModel !== 0) || (pc && pc.requestedModel !== undefined) || (pc && pc.modelName) || (cm !== undefined && cm !== 0)) {
-            picked = m;
-            break;
-          }
-        }
-        if (!picked) picked = metas[metas.length - 1];
-        if (picked) {
-          const pc = picked.plannerConfig || {};
-          const rawName = typeof pc.modelName === 'string' ? pc.modelName.trim() : '';
-          const chatModel = picked.metadata && picked.metadata.case === 'chatModel' && picked.metadata.value && picked.metadata.value.model > 0
-            ? picked.metadata.value.model
-            : undefined;
-          const planModel = (pc.planModel !== undefined && pc.planModel > 0) ? pc.planModel : chatModel;
-          const reqModel = pc.requestedModel;
-          if (clientModelConfigs && clientModelConfigs.length > 0) {
-            const matched = clientModelConfigs.find((k) => {
-              const moa = k && k.modelOrAlias;
-              if (!moa || !moa.choice) return false;
-              if (planModel !== undefined) {
-                return moa.choice.case === 'model' && moa.choice.value === planModel;
-              }
-              if (reqModel && reqModel.choice && reqModel.choice.value) {
-                return reqModel.choice.case === moa.choice.case && reqModel.choice.value === moa.choice.value;
-              }
-              return Boolean(rawName && k.modelId === rawName);
-            });
-            if (matched && typeof matched.label === 'string' && matched.label.trim()) {
-              resolvedLabel = matched.label.trim();
-            }
-          }
-          if (!resolvedLabel && rawName && !/^MODEL_PLACEHOLDER_/i.test(rawName)) {
-            resolvedLabel = rawName;
-          }
-        }
-      }
-    } catch (_) {}
-
-    return {
-      isSubagent,
-      label: resolvedLabel || fallbackLabel || '',
-    };
-  }
+  let lastSubagentSyncPingAt = 0;
 
   function splitModelNameAndEffort(fullLabel) {
     const s = String(fullLabel || '').trim();
@@ -5836,6 +5907,7 @@
   function syncSubagentComposers() {
     try {
       const footers = document.querySelectorAll('.agy-composer-footer');
+      let hasCandidateWithoutSelector = false;
       for (let i = 0; i < footers.length; i++) {
         const footer = footers[i];
         if (!footer || !isElementVisible(footer)) continue;
@@ -5845,8 +5917,11 @@
         const ph = comp ? comp.querySelector('[data-lexical-placeholder="true"], [data-rudex-comp-placeholder]') : null;
         const phText = ph ? String(ph.textContent || '') : '';
         const isPhSubagent = /message subagent|напишите субагенту/i.test(phText);
-        const info = (badgeNode || isPhSubagent || !hasNativeSelector) ? resolveSubagentModelInfo(footer) : { isSubagent: false, label: '' };
-        const isSubagent = Boolean(info.isSubagent || badgeNode || isPhSubagent);
+        if (!hasNativeSelector) hasCandidateWithoutSelector = true;
+
+        const bridgeIsSubagent = footer.getAttribute('data-agy-is-subagent') === '1';
+        const bridgeLabel = String(footer.getAttribute('data-agy-subagent-model-label') || '').trim();
+        const isSubagent = Boolean(bridgeIsSubagent || badgeNode || isPhSubagent);
 
         // 1. Subagent placeholder left padding guard (never double-pads if already >= 11px from pill left edge)
         if (ph) {
@@ -5872,7 +5947,7 @@
 
         // 2. Compact model + effort readout in subagent composer footer (only when native selector is absent)
         const existingBadge = footer.querySelector('.agy-subagent-model-badge');
-        if (!isSubagent || hasNativeSelector || !info.label) {
+        if (!isSubagent || hasNativeSelector || !bridgeLabel) {
           if (existingBadge) existingBadge.remove();
           continue;
         }
@@ -5905,10 +5980,10 @@
         if (badge.parentElement !== mountHost) {
           mountHost.appendChild(badge);
         }
-        if (badge.getAttribute('data-agy-model-label') !== info.label) {
-          badge.setAttribute('data-agy-model-label', info.label);
-          badge.title = info.label;
-          const parts = splitModelNameAndEffort(info.label);
+        if (badge.getAttribute('data-agy-model-label') !== bridgeLabel) {
+          badge.setAttribute('data-agy-model-label', bridgeLabel);
+          badge.title = bridgeLabel;
+          const parts = splitModelNameAndEffort(bridgeLabel);
           const nameEl = badge.querySelector('.agy-subagent-model-name');
           const effortEl = badge.querySelector('.agy-subagent-model-effort');
           if (nameEl) nameEl.textContent = parts.name;
@@ -5921,6 +5996,14 @@
               effortEl.style.display = 'none';
             }
           }
+        }
+      }
+      if (hasCandidateWithoutSelector) {
+        const now = Date.now();
+        if (now - lastSubagentSyncPingAt >= 450) {
+          lastSubagentSyncPingAt = now;
+          try { window.postMessage({ __agyCsBridge: 'sync-subagent-models' }, '*'); } catch (_) {}
+          window.setTimeout(() => { try { syncSubagentComposers(); } catch (_) {} }, 60);
         }
       }
     } catch (_) {}

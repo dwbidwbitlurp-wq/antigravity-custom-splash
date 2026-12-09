@@ -1081,15 +1081,15 @@
       '  padding-right: var(--agy-strip-pad-right, 220px) !important;',
       '}',
       '/* On narrow right sidebars, stack tabs cleanly below the top-right window controls so every tab gets 100% of the sidebar width */',
-      'html:not([data-agy-menubar-open="1"]) body [data-side-panel-strip][data-agy-strip-narrow="1"]' + S4 + ' {',
-      '  height: 74px !important;',
-      '  min-height: 74px !important;',
-      '  padding-top: 36px !important;',
+      'html body [data-side-panel-strip][data-agy-strip-narrow="1"]' + S4 + ' {',
+      '  height: calc(var(--agy-strip-narrow-top, 42px) + 36px) !important;',
+      '  min-height: calc(var(--agy-strip-narrow-top, 42px) + 36px) !important;',
+      '  padding-top: var(--agy-strip-narrow-top, 42px) !important;',
       '  padding-right: 6px !important;',
       '  padding-left: 6px !important;',
       '  box-sizing: border-box !important;',
-      '  --strip-top-padding: 36px;',
-      '  --strip-row-height: 74px;',
+      '  --strip-top-padding: var(--agy-strip-narrow-top, 42px);',
+      '  --strip-row-height: calc(var(--agy-strip-narrow-top, 42px) + 36px);',
       '}',
       '/* Keep right-sidebar tab strip cleanly shrinkable, scrollable, and free of drag-spacer bloat */',
       'html body [data-side-panel-strip] [data-testid="side-panel-drag-spacer"]' + S4 + ' {',
@@ -1149,17 +1149,17 @@
       '  border-color: rgba(20, 22, 28, 0.26) !important;',
       '  color: #111216 !important;',
       '}',
-      '/* Vertically center HTML window controls (— ❐ ×) on the exact same centerline as top-bar buttons when menubar is collapsed */',
-      'html:not([data-agy-menubar-open="1"]) body [data-testid="custom-window-controls"]' + S4 + ',',
-      'html:not([data-agy-menubar-open="1"]) body [data-window-controls]' + S4 + ' {',
+      '/* Vertically center HTML window controls (— ❐ ×) ONLY when custom-splash actually collapsed a legacy menubar row (Antigravity 2.39+ aligns them natively at height:46px, paddingTop:4px) */',
+      'html[data-agy-menubar-collapsed="1"]:not([data-agy-menubar-open="1"]) body [data-testid="custom-window-controls"]' + S4 + ',',
+      'html[data-agy-menubar-collapsed="1"]:not([data-agy-menubar-open="1"]) body [data-window-controls]' + S4 + ' {',
       '  height: var(--agy-win-ctrl-bar-h, 40px) !important;',
       '  padding-top: 0 !important;',
       '  padding-bottom: 0 !important;',
       '  align-items: center !important;',
       '}',
-      '/* Maximized Close button uses self-start + inline margin-top/padding-top from the old menubar height; override so × sits on the exact same centerline while keeping Fitts corner hit area */',
-      'html:not([data-agy-menubar-open="1"]) body [data-testid="custom-window-controls"] [data-testid="window-control-close"]' + S4 + ',',
-      'html:not([data-agy-menubar-open="1"]) body [data-window-controls] [data-testid="window-control-close"]' + S4 + ' {',
+      '/* Maximized Close button uses self-start + inline margin-top/padding-top from the old menubar height; override ONLY when legacy menubar was collapsed */',
+      'html[data-agy-menubar-collapsed="1"]:not([data-agy-menubar-open="1"]) body [data-testid="custom-window-controls"] [data-testid="window-control-close"]' + S4 + ',',
+      'html[data-agy-menubar-collapsed="1"]:not([data-agy-menubar-open="1"]) body [data-window-controls] [data-testid="window-control-close"]' + S4 + ' {',
       '  align-self: stretch !important;',
       '  height: var(--agy-win-ctrl-bar-h, 40px) !important;',
       '  margin-top: 0 !important;',
@@ -1819,6 +1819,9 @@
       const existingBtn = document.getElementById('agy-compact-logo-menu-btn');
       if (!menubarRow) {
         if (existingBtn && existingBtn.parentElement) existingBtn.parentElement.removeChild(existingBtn);
+        if (document.documentElement && document.documentElement.hasAttribute('data-agy-menubar-collapsed')) {
+          document.documentElement.removeAttribute('data-agy-menubar-collapsed');
+        }
         return false;
       }
 
@@ -1847,6 +1850,15 @@
       }
 
       const isMenubarExpanded = Boolean(document.documentElement && document.documentElement.getAttribute('data-agy-menubar-open') === '1');
+      if (document.documentElement) {
+        if (!isMenubarExpanded) {
+          if (document.documentElement.getAttribute('data-agy-menubar-collapsed') !== '1') {
+            document.documentElement.setAttribute('data-agy-menubar-collapsed', '1');
+          }
+        } else if (document.documentElement.hasAttribute('data-agy-menubar-collapsed')) {
+          document.documentElement.removeAttribute('data-agy-menubar-collapsed');
+        }
+      }
       const btnList = allBtns || document.querySelectorAll('button, [role="button"]');
       let row1RightRefBtn = null;
       const containsAnyWinCtrl = (el) => {
@@ -2138,8 +2150,8 @@
         const refBtn = row1RightRefBtn || leftmostNavBtn;
         if (refBtn && document.documentElement) {
           const rr = refBtn.getBoundingClientRect();
-          if (rr && rr.height >= 14 && rr.height <= 44 && rr.top >= 0 && rr.bottom <= 52) {
-            const targetBarH = clamp(Math.round((rr.top + rr.height * 0.5) * 2), 32, 48);
+          if (rr && rr.height >= 14 && rr.height <= 44 && rr.top >= 0 && rr.bottom <= 56) {
+            const targetBarH = clamp(Math.round((rr.top + rr.height * 0.5) * 2), 32, 56);
             document.documentElement.style.setProperty('--agy-win-ctrl-bar-h', targetBarH + 'px');
           }
         }
@@ -5512,6 +5524,56 @@
     try {
       ensureStripScrollButtons();
       const strips = document.querySelectorAll('[data-side-panel-strip]');
+      // When Antigravity 2.39+ uses native header without a collapsed legacy menubar, sync narrow right-sidebar wrap here too!
+      const isLegacyCollapsed = Boolean(document.documentElement && document.documentElement.getAttribute('data-agy-menubar-collapsed') === '1');
+      if (!isLegacyCollapsed && !IS_MAC && strips && strips.length > 0) {
+        try {
+          const vw = window.innerWidth || 1280;
+          let occupiedPx = 0;
+          let clusterBottomPx = 42;
+          const rcReserve = document.querySelector('[data-testid="window-controls-reserve"]');
+          const rcAuxBtn = document.querySelector('[data-testid="toggle-aux-sidebar"]');
+          const rcWinCtrl = document.querySelector('[data-testid="custom-window-controls"], [data-window-controls]');
+          const rcWrap = (rcReserve && rcReserve.parentElement)
+            || (rcAuxBtn && rcAuxBtn.parentElement && rcAuxBtn.parentElement.parentElement)
+            || null;
+          if (rcWrap && isElementVisible(rcWrap)) {
+            const rcr = rcWrap.getBoundingClientRect();
+            if (rcr && rcr.width >= 40 && rcr.right >= vw - 24 && rcr.top <= 24) {
+              occupiedPx = Math.max(occupiedPx, Math.ceil(vw - rcr.left) + 6);
+              if (rcr.bottom >= 28 && rcr.bottom <= 56) clusterBottomPx = Math.max(36, Math.ceil(rcr.bottom) - 2);
+            }
+          }
+          if (rcWinCtrl && isElementVisible(rcWinCtrl)) {
+            const wcr = rcWinCtrl.getBoundingClientRect();
+            if (wcr && wcr.width >= 60 && wcr.right >= vw - 24 && wcr.top <= 24) {
+              occupiedPx = Math.max(occupiedPx, Math.ceil(vw - wcr.left) + 6);
+              if (wcr.bottom >= 28 && wcr.bottom <= 56) clusterBottomPx = Math.max(36, Math.ceil(wcr.bottom) - 2);
+            }
+          }
+          if (document.documentElement) {
+            document.documentElement.style.setProperty('--agy-strip-narrow-top', clamp(clusterBottomPx, 36, 52) + 'px');
+          }
+          for (let i = 0; i < strips.length; i++) {
+            const sp = strips[i];
+            const sr = sp.getBoundingClientRect();
+            const isAtTopRight = Boolean(sr && sr.width > 120 && sr.right >= vw - 24 && sr.top <= 24);
+            if (isAtTopRight && occupiedPx >= 90) {
+              const avail = sr.width - occupiedPx;
+              const wasNarrow = sp.getAttribute('data-agy-strip-narrow') === '1';
+              const wantNarrow = wasNarrow ? (avail < 180) : (avail < 155);
+              if (wantNarrow) {
+                if (sp.getAttribute('data-agy-strip-narrow') !== '1') sp.setAttribute('data-agy-strip-narrow', '1');
+              } else if (sp.hasAttribute('data-agy-strip-narrow')) {
+                sp.removeAttribute('data-agy-strip-narrow');
+              }
+            } else if (sp.hasAttribute('data-agy-strip-narrow')) {
+              sp.removeAttribute('data-agy-strip-narrow');
+            }
+            if (sp.hasAttribute('data-agy-strip-pad')) sp.removeAttribute('data-agy-strip-pad');
+          }
+        } catch (_) {}
+      }
       let pickedStrip = null;
       let pickedScroller = null;
       for (let i = 0; strips && i < strips.length; i++) {

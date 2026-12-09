@@ -1234,6 +1234,54 @@
       'html body :not([data-rudex-comp-toolbar="1"]) > .agy-quota-ring-btn' + S4 + ' {',
       '  margin-left: 0 !important;',
       '}',
+      '/* Subagent composer: ensure left padding on placeholder when pill/theme collapses it to the left border */',
+      'html body [data-agy-subagent-ph-pad="1"]' + S4 + ' {',
+      '  padding-left: 14px !important;',
+      '  box-sizing: border-box !important;',
+      '}',
+      '/* Compact model + effort readout in subagent composer footer */',
+      'html body .agy-subagent-model-badge' + S4 + ' {',
+      '  display: inline-flex !important;',
+      '  align-items: center !important;',
+      '  gap: 4px !important;',
+      '  min-width: 0 !important;',
+      '  max-width: 240px !important;',
+      '  margin-left: 2px !important;',
+      '  padding: 2px 6px 2px 4px !important;',
+      '  font-size: 12px !important;',
+      '  line-height: 1.2 !important;',
+      '  color: inherit !important;',
+      '  opacity: 0.72 !important;',
+      '  user-select: none !important;',
+      '  pointer-events: auto !important;',
+      '  cursor: default !important;',
+      '  white-space: nowrap !important;',
+      '  overflow: hidden !important;',
+      '}',
+      'html body .agy-subagent-model-sep' + S4 + ' {',
+      '  flex: 0 0 auto !important;',
+      '  opacity: 0.55 !important;',
+      '}',
+      'html body .agy-subagent-model-name' + S4 + ' {',
+      '  min-width: 0 !important;',
+      '  flex: 0 1 auto !important;',
+      '  overflow: hidden !important;',
+      '  text-overflow: ellipsis !important;',
+      '  white-space: nowrap !important;',
+      '}',
+      'html body .agy-subagent-model-effort' + S4 + ' {',
+      '  flex: 0 0 auto !important;',
+      '  padding: 1px 5px !important;',
+      '  border-radius: 4px !important;',
+      '  font-size: 10.5px !important;',
+      '  line-height: 1.25 !important;',
+      '  background: rgba(255, 255, 255, 0.08) !important;',
+      '  color: inherit !important;',
+      '  opacity: 0.92 !important;',
+      '}',
+      'html[data-agy-winter-light="1"] body .agy-subagent-model-effort' + S4 + ' {',
+      '  background: rgba(0, 0, 0, 0.065) !important;',
+      '}',
       'html body .agy-quota-ring-btn:hover' + S4 + ' {',
       '  background-color: rgba(255, 255, 255, 0.08) !important;',
       '}',
@@ -3475,6 +3523,7 @@
     syncHeaderSeamBridge();
     syncBrowserHoleSupport();
     syncSidePanelTabScroll();
+    syncSubagentComposers();
     syncQuotaRingMounts();
     try {
       const settingsBtn = document.querySelector('[data-testid="settings-button"]');
@@ -5658,6 +5707,225 @@
     }, { capture: true, passive: false });
   }
 
+  function getReactFiberForEl(el) {
+    if (!el) return null;
+    try {
+      const keys = Object.keys(el);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) {
+          return el[k] || null;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function resolveSubagentModelInfo(footer) {
+    let isSubagent = false;
+    let fallbackLabel = '';
+    let cascadeContext = null;
+    let clientModelConfigs = null;
+    try {
+      let fib = getReactFiberForEl(footer);
+      let hops = 0;
+      while (fib && hops < 70) {
+        const p = fib.memoizedProps;
+        if (p && typeof p === 'object') {
+          if (typeof p.isSubagent === 'boolean' && p.isSubagent) isSubagent = true;
+          if (!fallbackLabel && p.currentModelConfig && typeof p.currentModelConfig.label === 'string' && p.currentModelConfig.label.trim()) {
+            fallbackLabel = p.currentModelConfig.label.trim();
+          }
+          if (!cascadeContext && p.cascadeContext && p.cascadeContext.state && p.cascadeContext.state.agentStateProvider) {
+            cascadeContext = p.cascadeContext;
+          }
+          if (!cascadeContext && p.value && typeof p.value === 'object' && p.value.cascadeContext && p.value.cascadeContext.state && p.value.cascadeContext.state.agentStateProvider) {
+            cascadeContext = p.value.cascadeContext;
+          }
+          if (!clientModelConfigs && p.userStatus && p.userStatus.cascadeModelConfigData && Array.isArray(p.userStatus.cascadeModelConfigData.clientModelConfigs)) {
+            clientModelConfigs = p.userStatus.cascadeModelConfigData.clientModelConfigs;
+          }
+          if (!clientModelConfigs && p.value && typeof p.value === 'object') {
+            if (p.value.userStatus && p.value.userStatus.cascadeModelConfigData && Array.isArray(p.value.userStatus.cascadeModelConfigData.clientModelConfigs)) {
+              clientModelConfigs = p.value.userStatus.cascadeModelConfigData.clientModelConfigs;
+            } else if (p.value.store && typeof p.value.store.getState === 'function') {
+              const st = p.value.store.getState();
+              if (st && st.userStatus && st.userStatus.cascadeModelConfigData && Array.isArray(st.userStatus.cascadeModelConfigData.clientModelConfigs)) {
+                clientModelConfigs = st.userStatus.cascadeModelConfigData.clientModelConfigs;
+              }
+            }
+          }
+          if (!clientModelConfigs && p.store && typeof p.store.getState === 'function') {
+            const st = p.store.getState();
+            if (st && st.userStatus && st.userStatus.cascadeModelConfigData && Array.isArray(st.userStatus.cascadeModelConfigData.clientModelConfigs)) {
+              clientModelConfigs = st.userStatus.cascadeModelConfigData.clientModelConfigs;
+            }
+          }
+        }
+        fib = fib.return;
+        hops++;
+      }
+    } catch (_) {}
+
+    let resolvedLabel = '';
+    try {
+      const provider = cascadeContext && cascadeContext.state && cascadeContext.state.agentStateProvider;
+      const st = provider && typeof provider.getState === 'function' ? provider.getState() : null;
+      const metas = st && st.trajectorySlice && Array.isArray(st.trajectorySlice.generatorMetadatasInSlice)
+        ? st.trajectorySlice.generatorMetadatasInSlice
+        : null;
+      if (metas && metas.length > 0) {
+        let picked = null;
+        for (let i = metas.length - 1; i >= 0; i--) {
+          const m = metas[i];
+          const pc = m && m.plannerConfig;
+          const cm = m && m.metadata && m.metadata.case === 'chatModel' ? m.metadata.value && m.metadata.value.model : undefined;
+          if ((pc && pc.planModel !== undefined && pc.planModel !== 0) || (pc && pc.requestedModel !== undefined) || (pc && pc.modelName) || (cm !== undefined && cm !== 0)) {
+            picked = m;
+            break;
+          }
+        }
+        if (!picked) picked = metas[metas.length - 1];
+        if (picked) {
+          const pc = picked.plannerConfig || {};
+          const rawName = typeof pc.modelName === 'string' ? pc.modelName.trim() : '';
+          const chatModel = picked.metadata && picked.metadata.case === 'chatModel' && picked.metadata.value && picked.metadata.value.model > 0
+            ? picked.metadata.value.model
+            : undefined;
+          const planModel = (pc.planModel !== undefined && pc.planModel > 0) ? pc.planModel : chatModel;
+          const reqModel = pc.requestedModel;
+          if (clientModelConfigs && clientModelConfigs.length > 0) {
+            const matched = clientModelConfigs.find((k) => {
+              const moa = k && k.modelOrAlias;
+              if (!moa || !moa.choice) return false;
+              if (planModel !== undefined) {
+                return moa.choice.case === 'model' && moa.choice.value === planModel;
+              }
+              if (reqModel && reqModel.choice && reqModel.choice.value) {
+                return reqModel.choice.case === moa.choice.case && reqModel.choice.value === moa.choice.value;
+              }
+              return Boolean(rawName && k.modelId === rawName);
+            });
+            if (matched && typeof matched.label === 'string' && matched.label.trim()) {
+              resolvedLabel = matched.label.trim();
+            }
+          }
+          if (!resolvedLabel && rawName && !/^MODEL_PLACEHOLDER_/i.test(rawName)) {
+            resolvedLabel = rawName;
+          }
+        }
+      }
+    } catch (_) {}
+
+    return {
+      isSubagent,
+      label: resolvedLabel || fallbackLabel || '',
+    };
+  }
+
+  function splitModelNameAndEffort(fullLabel) {
+    const s = String(fullLabel || '').trim();
+    if (!s) return { name: '', effort: '' };
+    const m = s.match(/^(.*?)\s*\(([^()]{1,24})\)\s*$/);
+    if (m && m[1] && m[2]) {
+      return { name: m[1].trim(), effort: m[2].trim() };
+    }
+    return { name: s, effort: '' };
+  }
+
+  function syncSubagentComposers() {
+    try {
+      const footers = document.querySelectorAll('.agy-composer-footer');
+      for (let i = 0; i < footers.length; i++) {
+        const footer = footers[i];
+        if (!footer || !isElementVisible(footer)) continue;
+        const hasNativeSelector = Boolean(footer.querySelector('[data-testid="model-selector-trigger"]'));
+        const badgeNode = footer.querySelector('[title="Subagent"], [title="Субагент"]');
+        const comp = footer.closest('[data-rudex-theme-composer="1"], .surface-composer-card, .surface-composer');
+        const ph = comp ? comp.querySelector('[data-lexical-placeholder="true"], [data-rudex-comp-placeholder]') : null;
+        const phText = ph ? String(ph.textContent || '') : '';
+        const isPhSubagent = /message subagent|напишите субагенту/i.test(phText);
+        const info = (badgeNode || isPhSubagent || !hasNativeSelector) ? resolveSubagentModelInfo(footer) : { isSubagent: false, label: '' };
+        const isSubagent = Boolean(info.isSubagent || badgeNode || isPhSubagent);
+
+        // 1. Subagent placeholder left padding guard (never double-pads if already >= 11px from pill left edge)
+        if (ph) {
+          if (isSubagent) {
+            const pill = ph.closest('[data-rudex-comp-input-row="1"], .surface-composer-card') || comp;
+            if (pill && typeof ph.getBoundingClientRect === 'function' && typeof pill.getBoundingClientRect === 'function') {
+              const phr = ph.getBoundingClientRect();
+              const pr = pill.getBoundingClientRect();
+              const hasPad = ph.getAttribute('data-agy-subagent-ph-pad') === '1';
+              if (phr && pr && phr.width > 0 && pr.width > 40) {
+                const gapLeft = phr.left - pr.left;
+                if (!hasPad && gapLeft < 11) {
+                  ph.setAttribute('data-agy-subagent-ph-pad', '1');
+                } else if (hasPad && gapLeft > 26) {
+                  ph.removeAttribute('data-agy-subagent-ph-pad');
+                }
+              }
+            }
+          } else if (ph.hasAttribute('data-agy-subagent-ph-pad')) {
+            ph.removeAttribute('data-agy-subagent-ph-pad');
+          }
+        }
+
+        // 2. Compact model + effort readout in subagent composer footer (only when native selector is absent)
+        const existingBadge = footer.querySelector('.agy-subagent-model-badge');
+        if (!isSubagent || hasNativeSelector || !info.label) {
+          if (existingBadge) existingBadge.remove();
+          continue;
+        }
+        let mountHost = null;
+        if (badgeNode && badgeNode.nextElementSibling && !badgeNode.nextElementSibling.querySelector('button, [role="button"]')) {
+          mountHost = badgeNode.nextElementSibling;
+        } else if (badgeNode && badgeNode.parentElement) {
+          mountHost = badgeNode.parentElement;
+        } else {
+          mountHost = footer.firstElementChild || footer;
+        }
+        if (!mountHost) continue;
+
+        let badge = existingBadge;
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.className = 'agy-subagent-model-badge';
+          badge.setAttribute('data-agy-subagent-model', '1');
+          const sep = document.createElement('span');
+          sep.className = 'agy-subagent-model-sep';
+          sep.textContent = '·';
+          const nameEl = document.createElement('span');
+          nameEl.className = 'agy-subagent-model-name';
+          const effortEl = document.createElement('span');
+          effortEl.className = 'agy-subagent-model-effort';
+          badge.appendChild(sep);
+          badge.appendChild(nameEl);
+          badge.appendChild(effortEl);
+        }
+        if (badge.parentElement !== mountHost) {
+          mountHost.appendChild(badge);
+        }
+        if (badge.getAttribute('data-agy-model-label') !== info.label) {
+          badge.setAttribute('data-agy-model-label', info.label);
+          badge.title = info.label;
+          const parts = splitModelNameAndEffort(info.label);
+          const nameEl = badge.querySelector('.agy-subagent-model-name');
+          const effortEl = badge.querySelector('.agy-subagent-model-effort');
+          if (nameEl) nameEl.textContent = parts.name;
+          if (effortEl) {
+            if (parts.effort) {
+              effortEl.textContent = parts.effort;
+              effortEl.style.display = '';
+            } else {
+              effortEl.textContent = '';
+              effortEl.style.display = 'none';
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
   function boot() {
     initReplyChime();
     initQuotaRing();
@@ -5671,7 +5939,7 @@
           for (let i = 0; i < muts.length; i++) {
             const t = muts[i].target;
             if (t && (t === hostEl || t === garlandHostEl || t === headerSeamEl || t === quotaPopoverEl || t === stripScrollLeftBtn || t === stripScrollRightBtn || (t.closest && (
-              t.closest('#' + HOST_ID) || t.closest('#' + GARLAND_ID) || t.closest('#' + HEADER_SEAM_ID) || t.closest('#rudex-studio-host') || t.closest('#agy-quota-ring-popover') || t.closest('.agy-quota-ring-btn') || t.closest('.agy-strip-scroll-btn')
+              t.closest('#' + HOST_ID) || t.closest('#' + GARLAND_ID) || t.closest('#' + HEADER_SEAM_ID) || t.closest('#rudex-studio-host') || t.closest('#agy-quota-ring-popover') || t.closest('.agy-quota-ring-btn') || t.closest('.agy-strip-scroll-btn') || t.closest('.agy-subagent-model-badge')
             )))) {
               continue;
             }

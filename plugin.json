@@ -2,8 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "custom-splash",
   "displayName": "Custom Splash & Winter Atmosphere",
-  "version": "2.2.12",
-  "description": "Winter & New Year edition for Google Antigravity 2.0: frost-crystal micro-ASCII startup splash, always-on minimalist fairy-light garland and gentle background snowfall across the entire interface, sleek winter aurora & interactive frost-code constellation on New Chat, subtle background chime for completed replies, and automatic update protection (works standalone or alongside Rudex).",
+  "version": "2.2.13",
+  "description": "Winter & New Year edition for Google Antigravity 2.0: frost-crystal micro-ASCII startup splash, always-on minimalist fairy-light garland and gentle background snowfall across the entire interface, sleek winter aurora & interactive frost-code constellation on New Chat, and automatic update protection (works standalone or alongside Rudex).",
   "logo": "assets/logo.svg",
   "author": {
     "name": "shamex",
